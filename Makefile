@@ -54,3 +54,7 @@ lint:
 clean:
 	./gradlew clean
 	rm -rf -- build
+
+
+.PHONY: db
+db: ; @cat -- README.md
