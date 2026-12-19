@@ -1,1 +1,2 @@
-# No reflection-based app code; release shrinking is intentionally disabled.
+# Keep stack traces readable in sideload builds.
+-dontobfuscate

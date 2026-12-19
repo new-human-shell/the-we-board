@@ -201,7 +201,10 @@ public class CoreIntegrationTest {
         Candidate selected = new CandidateEngine(repository.snapshot())
                 .lookup("woman", false, false, null).get(1);
         repository.recordSelection(selected);
+        var once = repository.usageSnapshot();
+        assertSame(once, repository.usageSnapshot());
         repository.recordSelection(selected);
+        assertEquals(Integer.valueOf(1), once.get(selected.identity()));
         assertEquals(Integer.valueOf(2), repository.usageSnapshot().get(selected.identity()));
         preferences.shared().edit().putBoolean("incognito", true).commit();
         repository.recordSelection(selected);
@@ -374,6 +377,39 @@ public class CoreIntegrationTest {
         panel.reloadPreferences();
         assertNull(findDescription(panel, "1", View.class));
         requireDescription(panel, "q, hold for 1");
+    }
+
+    @Test public void overlappingThumbsCommitInContactOrderAndDisarmTheOldHold() {
+        try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).setup()) {
+            RecordingListener listener = new RecordingListener();
+            KeyboardPanel panel = new KeyboardPanel(controller.get(), listener);
+            controller.get().setContentView(panel);
+            layout(panel);
+            View a = requireDescription(panel, "a, hold for @");
+            View n = requireDescription(panel, "n, hold for !");
+            touch(a, MotionEvent.ACTION_DOWN);
+            touch(n, MotionEvent.ACTION_DOWN);
+            assertEquals("a", listener.literalText);
+            assertFalse(a.isPressed());
+            touch(n, MotionEvent.ACTION_UP);
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(180, TimeUnit.MILLISECONDS);
+            touch(a, MotionEvent.ACTION_UP);
+            assertEquals("an", listener.literalText);
+            touch(a, MotionEvent.ACTION_DOWN);
+            touch(requireDescription(panel, "Delete"), MotionEvent.ACTION_DOWN);
+            assertEquals("ana", listener.literalText);
+            assertEquals(1, listener.deletions);
+            touch(requireDescription(panel, "Delete"), MotionEvent.ACTION_UP);
+            touch(a, MotionEvent.ACTION_UP);
+            assertEquals("ana", listener.literalText);
+        }
+    }
+
+    private static void touch(View key, int action) {
+        long time = SystemClock.uptimeMillis();
+        MotionEvent event = MotionEvent.obtain(time, time, action, key.getWidth() / 2f, key.getHeight() / 2f, 0);
+        key.dispatchTouchEvent(event);
+        event.recycle();
     }
 
     @Test public void keyTouchDistinguishes149MsTapsFrom150MsHolds() {

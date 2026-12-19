@@ -1,4 +1,4 @@
-.PHONY: android open-android apk install develop uninstall install-latest device-install dictionary check-dictionary test core-test lint clean
+.PHONY: android open-android apk optimized-apk install develop uninstall install-latest device-install dictionary check-dictionary test core-test lint clean
 .DEFAULT_GOAL := apk
 
 PREFIX ?= $(HOME)/.global
@@ -13,13 +13,17 @@ android: apk
 
 open-android: device-install
 
-apk:
+apk: variant := Debug
+optimized-apk: variant := Optimized
+optimized-apk: apk_file := optimized
+apk: apk_file := debug
+apk optimized-apk:
 	@if [ -f /etc/NIXOS ] && [ ! -f local.properties ] && [ -z "$${ANDROID_HOME}$${ANDROID_SDK_ROOT}" ]; then \
-		nix-shell ./shell.nix --run './gradlew :app:assembleDebug'; \
+		nix-shell ./shell.nix --run './gradlew :app:assemble$(variant)'; \
 	else \
-		./gradlew :app:assembleDebug; \
+		./gradlew :app:assemble$(variant); \
 	fi
-	install -D -m 644 app/build/outputs/apk/debug/app-debug.apk "$(apk)"
+	install -D -m 644 app/build/outputs/apk/$(apk_file)/app-$(apk_file).apk "build/weboard-$(apk_file).apk"
 
 install: apk
 	install -DT -m 644 "$(apk)" "$(install_apk)"

@@ -33,6 +33,7 @@ final class KeyboardIcon extends View {
     }
 
     void setExpanded(boolean expanded) {
+        if (this.expanded == expanded) return;
         this.expanded = expanded;
         invalidate();
     }

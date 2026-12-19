@@ -5,12 +5,14 @@ import android.content.Context;
 import android.content.res.Configuration;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.media.AudioManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
@@ -47,6 +49,7 @@ import java.util.Locale;
 @SuppressLint("ViewConstructor") // Programmatic IME surface; its required Listener cannot be XML-inflated.
 public final class KeyboardPanel extends LinearLayout {
     public interface Listener {
+        default void onKeyPress(int sound) { }
         void onText(String text);
         void onBackspace();
         void onSpace();
@@ -105,8 +108,14 @@ public final class KeyboardPanel extends LinearLayout {
     private LinearLayout keys;
     private KeyboardIcon shiftKey;
     private PopupWindow popup;
-    private TextView keyPreview;
-    private View previewAnchor;
+    private final Paint previewPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private TextView previewAnchor;
+    private boolean previewsEnabled;
+    private int holdDelay;
+    private int suggestionCount;
+    private View pendingTap;
+    private Runnable pendingHold;
+    private boolean completingPress;
     private LinearLayout alternateOptions;
     private View alternateAnchor;
     private int defaultAlternateIndex;
@@ -149,7 +158,6 @@ public final class KeyboardPanel extends LinearLayout {
     public void reloadPreferences() {
         closePopup();
         cancelTouches();
-        keyPreview = null;
         preferences = new ImePreferences(getContext());
         dark = preferences.usesDarkTheme(getResources().getConfiguration());
         boolean slate = ImePreferences.DEFAULT_THEME.equals(preferences.theme());
@@ -163,6 +171,12 @@ public final class KeyboardPanel extends LinearLayout {
         accentForeground = slate ? getContext().getColor(R.color.weboard_slate_accent_ink) : 0xff24365c;
         dividerColor = slate ? 0xff31434a : dark ? 0xff3e414b : 0xffcfd2d9;
         borders = preferences.keyBorders();
+        holdDelay = preferences.longPressDelay();
+        previewsEnabled = preferences.keyPreview();
+        suggestionCount = Math.max(3, Math.min(candidateLabels.length, preferences.stripCount()));
+        previewPaint.setTextAlign(Paint.Align.CENTER);
+        previewPaint.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 28,
+                getResources().getDisplayMetrics()));
         keyHeight = Math.max(36, Math.min(72, preferences.keyHeight()));
         if (isLandscape()) keyHeight = Math.min(keyHeight, 37);
         setBackgroundColor(backgroundColor);
@@ -200,15 +214,18 @@ public final class KeyboardPanel extends LinearLayout {
         refreshTop();
     }
 
+    /** The engine supplies an immutable snapshot, shared with the strip and grid. */
     public void setCandidates(String query, List<Candidate> candidates) {
         String next = query == null ? "" : query;
+        if (next.isEmpty() && this.query.isEmpty() && this.candidates.isEmpty()
+                && (candidates == null || candidates.isEmpty())) return;
         this.query = next;
         if (!displayedQuery.equals(next)) {
             candidateScroll.scrollTo(0, 0);
         }
         displayedQuery = next;
         this.candidates = candidates == null ? Collections.emptyList()
-                : Collections.unmodifiableList(new ArrayList<>(candidates));
+                : candidates;
         boolean wasExpanded = expanded;
         if (this.candidates.isEmpty() || next.isEmpty() || sensitive) expanded = false;
         refreshTop();
@@ -437,7 +454,8 @@ public final class KeyboardPanel extends LinearLayout {
             expandKey.setContentDescription(expanded ? "Collapse suggestions"
                     : "Expand all " + candidates.size() + " suggestions");
         } else {
-            modeKey.setText(sensitive ? "Private field" : rawMode ? "ABC" : "Convert");
+            String mode = sensitive ? "Private field" : rawMode ? "ABC" : "Convert";
+            if (!mode.contentEquals(modeKey.getText())) modeKey.setText(mode);
             modeKey.setEnabled(!sensitive && inputKind == 0);
             modeKey.setVisibility(sensitive || inputKind == 0 ? VISIBLE : INVISIBLE);
             modeKey.setContentDescription(sensitive ? "Dictionary disabled in this private field"
@@ -452,9 +470,10 @@ public final class KeyboardPanel extends LinearLayout {
     }
 
     private void bindSuggestions() {
-        int count = Math.min(candidates.size(), stripCount());
+        int count = Math.min(candidates.size(), suggestionCount);
         for (int i = 0; i < candidateLabels.length; i++) {
             TextView label = candidateLabels[i];
+            if (i >= count && label.getVisibility() == GONE) continue;
             label.setVisibility(i < count ? VISIBLE : GONE);
             if (i >= count) {
                 if (label.length() > 0) label.setText("");
@@ -468,8 +487,10 @@ public final class KeyboardPanel extends LinearLayout {
                 label.setTag(candidate.protoSinaitic);
             }
             label.setContentDescription(candidateDescription(candidate));
-            label.setTextColor(candidate.exact ? foregroundColor : mutedColor);
+            int ink = candidate.exact ? foregroundColor : mutedColor;
+            if (label.getCurrentTextColor() != ink) label.setTextColor(ink);
         }
+        if (count == 0) return;
         int viewport = candidateScroll.getWidth();
         if (viewport == 0) {
             int topWidth = availableWidth() - surface.getPaddingLeft() - surface.getPaddingRight();
@@ -482,6 +503,7 @@ public final class KeyboardPanel extends LinearLayout {
         int visible = Math.max(1, Math.min(3, candidates.size()));
         int cellWidth = Math.max(dp(52), width / visible);
         for (TextView label : candidateLabels) {
+            if (label.getVisibility() == GONE) continue;
             ViewGroup.LayoutParams params = label.getLayoutParams();
             if (params.width != cellWidth) {
                 params.width = cellWidth;
@@ -551,8 +573,8 @@ public final class KeyboardPanel extends LinearLayout {
         alphabetRow(HOME_ROW, HOME_SYMBOLS, true);
         LinearLayout bottom = row(keys);
         shiftKey = icon(Kind.SHIFT, "Shift", () -> listener.onShift(false));
-        shiftKey.setBackground(background(functionColor, 7));
-        touch(shiftKey, () -> listener.onShift(true));
+        shiftKey.setBackground(keyBackground(functionColor, 7));
+        bindTouch(shiftKey, () -> listener.onShift(true), AudioManager.FX_KEYPRESS_STANDARD, false);
         addKey(bottom, shiftKey, 1.5f);
         for (int i = 0; i < LOWER_ROW.length(); i++) {
             addKey(bottom, letter(LOWER_ROW.charAt(i), LOWER_SYMBOLS.charAt(i)), 1);
@@ -897,7 +919,7 @@ public final class KeyboardPanel extends LinearLayout {
         KeyTextView key = insertionKey(",", ",");
         key.setCornerHint("☺︎", mutedColor);
         key.setContentDescription("Comma. Hold for emoji");
-        bindTouch(key, this::toggleEmoji, true);
+        bindTouch(key, this::toggleEmoji, AudioManager.FX_KEYPRESS_STANDARD, true);
         return key;
     }
 
@@ -938,44 +960,47 @@ public final class KeyboardPanel extends LinearLayout {
             clickable(label, listener::onEnter);
             key = label;
         }
-        key.setBackground(background(accentColor, 9));
-        touch(key, null);
+        key.setBackground(keyBackground(accentColor, 9));
+        bindTouch(key, null, AudioManager.FX_KEYPRESS_RETURN, false);
         return key;
     }
 
+    @SuppressLint("ClickableViewAccessibility") // finishTap delegates to View.performClick.
     private View space() {
         KeyTextView space = keyText(spaceLabel(), 14, true);
         spaceKey = space;
         space.setContentDescription("Space. Swipe left or right to move the cursor. Hold to switch keyboard.");
         space.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        space.setBackground(background(borders ? keyColor : functionColor, 7));
+        space.setBackground(keyBackground(borders ? keyColor : functionColor, 7));
         clickable(space, listener::onSpace);
+        space.setHapticFeedbackEnabled(false);
         space.setOnLongClickListener(v -> { listener.onSwitchIme(); return true; });
         space.setOnTouchListener(new OnTouchListener() {
             float initialX, initialY, lastX;
             boolean dragging, held;
-            final Runnable hold = () -> { held = true; space.setPressed(false); space.performLongClick(); };
+            final Runnable hold = () -> {
+                held = true;
+                cancelTap(space);
+                space.performLongClick();
+            };
             @Override public boolean onTouch(View view, MotionEvent event) {
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
                         initialX = lastX = event.getX();
                         initialY = event.getY();
                         dragging = held = false;
-                        view.setPressed(true);
-                        schedule(hold, preferences.longPressDelay());
+                        pressKey(view, hold, AudioManager.FX_KEYPRESS_SPACEBAR);
                         return true;
                     case MotionEvent.ACTION_MOVE:
-                        if (held) return true;
+                        if (held || (!dragging && pendingTap != view)) return true;
                         if (!dragging && Math.abs(event.getY() - initialY) > dp(22)) {
-                            cancel(hold);
+                            cancelTap(view);
                             held = true;
-                            view.setPressed(false);
                             return true;
                         }
                         if (!dragging && Math.abs(event.getX() - initialX) >= dp(9)) {
                             dragging = true;
-                            cancel(hold);
-                            view.setPressed(false);
+                            cancelTap(view);
                         }
                         if (dragging) {
                             int delta = (int) ((event.getX() - lastX) / dp(9));
@@ -986,13 +1011,10 @@ public final class KeyboardPanel extends LinearLayout {
                         }
                         return true;
                     case MotionEvent.ACTION_UP:
-                        cancel(hold);
-                        view.setPressed(false);
-                        if (!dragging && !held) view.performClick();
+                        if (pendingTap == view) finishTap();
                         return true;
                     case MotionEvent.ACTION_CANCEL:
-                        cancel(hold);
-                        view.setPressed(false);
+                        cancelTap(view);
                         return true;
                     default: return true;
                 }
@@ -1027,14 +1049,15 @@ public final class KeyboardPanel extends LinearLayout {
             @Override public boolean onTouch(View view, MotionEvent event) {
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
+                        finishTap();
                         pressed = true;
                         repeats = 0;
                         view.setPressed(true);
                         view.performClick();
-                        schedule(repeat, preferences.longPressDelay());
+                        schedule(repeat, holdDelay);
                         return true;
                     case MotionEvent.ACTION_MOVE:
-                        if (!inside(view, event)) {
+                        if (!inside(view, event, 0)) {
                             pressed = false;
                             view.setPressed(false);
                             cancel(repeat);
@@ -1054,64 +1077,101 @@ public final class KeyboardPanel extends LinearLayout {
     }
 
     private void touch(View view, Runnable longPress) {
-        bindTouch(view, longPress, false);
+        bindTouch(view, longPress, -1, false);
     }
 
     private void touchCharacter(TextView key, String alternates, boolean letter) {
         bindTouch(key, alternates.isEmpty() ? null
-                : () -> showAlternates(key, alternates, letter && shiftState != 0), true);
+                : () -> showAlternates(key, alternates, letter && shiftState != 0), AudioManager.FX_KEYPRESS_STANDARD, true);
     }
 
-    private void bindTouch(View view, Runnable longPress, boolean character) {
-        if (longPress != null) view.setOnLongClickListener(v -> { longPress.run(); return true; });
+    // Android splits touches between child views. Roll the first tap into the
+    // editor when the next thumb lands, even if the fingers lift in reverse order.
+    private void pressKey(View key, Runnable hold, int sound) {
+        if (sound >= 0) listener.onKeyPress(sound);
+        finishTap();
+        pendingTap = key;
+        pendingHold = hold;
+        key.setPressed(true);
+        if (hold != null) schedule(hold, holdDelay);
+    }
+
+    private void cancelTap(View key) {
+        if (pendingTap != key) return;
+        if (pendingHold != null) cancel(pendingHold);
+        pendingHold = null;
+        pendingTap = null;
+        key.setPressed(false);
+        hideKeyPreview(key);
+    }
+
+    private void finishTap() {
+        View key = pendingTap;
+        if (key == null) return;
+        cancelTap(key);
+        clickAfterPress(key, false);
+    }
+
+    /** Accessibility and hardware clicks have no preceding touch feedback. */
+    public boolean isCompletingPress() { return completingPress; }
+
+    private void clickAfterPress(View key, boolean longClick) {
+        completingPress = true;
+        try {
+            if (longClick) key.performLongClick();
+            else key.performClick();
+        } finally {
+            completingPress = false;
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility") // Taps and alternates share clickAfterPress.
+    private void bindTouch(View view, Runnable longPress, int sound, boolean character) {
+        if (longPress != null) {
+            // We give feedback on contact, including for keys with alternates.
+            if (sound >= 0) view.setHapticFeedbackEnabled(false);
+            view.setOnLongClickListener(v -> { longPress.run(); return true; });
+        }
         view.setOnTouchListener(new OnTouchListener() {
-            boolean held, cancelled;
+            int pointer;
             float downX;
             final Runnable hold = () -> {
-                if (!cancelled && view.isAttachedToWindow()) {
-                    held = true;
-                    view.setPressed(false);
-                    hideKeyPreview(view);
-                    view.performLongClick();
+                if (pendingTap == view && view.isAttachedToWindow()) {
+                    cancelTap(view);
+                    clickAfterPress(view, true);
                 }
             };
             @Override public boolean onTouch(View target, MotionEvent event) {
+                int index = event.getActionIndex();
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
+                    case MotionEvent.ACTION_POINTER_DOWN:
                         if (alternateAnchor != null) closePopup();
-                        held = cancelled = false;
-                        downX = event.getX();
-                        target.setPressed(true);
+                        pointer = event.getPointerId(index);
+                        downX = event.getX(index);
+                        pressKey(target, longPress == null ? null : hold, sound);
                         if (character) showKeyPreview((TextView) target);
-                        if (longPress != null) schedule(hold, preferences.longPressDelay());
                         return true;
                     case MotionEvent.ACTION_MOVE:
-                        if (held && alternateAnchor == target) {
-                            updateAlternate(event, downX);
-                            return true;
-                        }
-                        if (!inside(target, event)) {
-                            cancelled = true;
-                            target.setPressed(false);
-                            hideKeyPreview(target);
-                            cancel(hold);
-                        }
+                        index = event.findPointerIndex(pointer);
+                        if (index < 0) return true;
+                        if (alternateAnchor == target) updateAlternate(event, downX, index);
+                        else if (pendingTap == target && !inside(target, event, index)) cancelTap(target);
                         return true;
+                    case MotionEvent.ACTION_POINTER_UP:
                     case MotionEvent.ACTION_UP:
-                        cancel(hold);
-                        target.setPressed(false);
-                        hideKeyPreview(target);
-                        if (held && alternateAnchor == target) {
-                            updateAlternate(event, downX);
-                            if (event.getY() > target.getHeight() + dp(22)) closePopup();
-                            else alternateOptions.getChildAt(alternateIndex).performClick();
-                        } else if (!held && !cancelled && inside(target, event)) target.performClick();
+                        if (event.getPointerId(index) != pointer) return true;
+                        if (alternateAnchor == target) {
+                            updateAlternate(event, downX, index);
+                            if (event.getY(index) > target.getHeight() + dp(22)) closePopup();
+                            else clickAfterPress(alternateOptions.getChildAt(alternateIndex), false);
+                        } else if (pendingTap == target) {
+                            if (inside(target, event, index)) finishTap();
+                            else cancelTap(target);
+                        }
                         return true;
                     case MotionEvent.ACTION_CANCEL:
-                        cancelled = true;
-                        cancel(hold);
-                        target.setPressed(false);
-                        hideKeyPreview(target);
+                        cancelTap(target);
                         if (alternateAnchor == target) closePopup();
                         return true;
                     default: return true;
@@ -1120,38 +1180,42 @@ public final class KeyboardPanel extends LinearLayout {
         });
     }
 
-    private boolean inside(View view, MotionEvent event) {
+    private boolean inside(View view, MotionEvent event, int index) {
         int slop = dp(7);
-        return event.getX() >= -slop && event.getX() <= view.getWidth() + slop
-                && event.getY() >= -slop && event.getY() <= view.getHeight() + slop;
+        float x = event.getX(index), y = event.getY(index);
+        return x >= -slop && x <= view.getWidth() + slop && y >= -slop && y <= view.getHeight() + slop;
     }
 
     private void showKeyPreview(TextView key) {
-        if (sensitive || !preferences.keyPreview() || getWidth() == 0) return;
-        if (keyPreview == null) {
-            keyPreview = text("", 28, accentForeground);
-            keyPreview.setBackground(background(accentColor, 9));
-            keyPreview.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-            keyPreview.setElevation(dp(4));
-        }
+        if (sensitive || !previewsEnabled || getWidth() == 0) return;
         previewAnchor = key;
-        keyPreview.setText(key.getText());
         previewBounds.set(0, 0, key.getWidth(), key.getHeight());
         offsetDescendantRectToMyCoords(key, previewBounds);
         int width = Math.max(dp(42), key.getWidth() + dp(8));
         int height = dp(41);
         int x = Math.max(0, Math.min(getWidth() - width, previewBounds.centerX() - width / 2));
         int y = Math.max(0, previewBounds.top - height);
-        keyPreview.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
-        getOverlay().add(keyPreview);
-        keyPreview.layout(x, y, x + width, y + height);
+        previewBounds.set(x, y, x + width, y + height);
+        invalidate();
     }
 
     private void hideKeyPreview(View key) {
         if (previewAnchor == null || (key != null && previewAnchor != key)) return;
-        getOverlay().remove(keyPreview);
         previewAnchor = null;
+        invalidate();
+    }
+
+    // A preview is just paint. No overlay attachment, text layout or measurement on down.
+    @Override protected void dispatchDraw(Canvas canvas) {
+        super.dispatchDraw(canvas);
+        if (previewAnchor == null) return;
+        Rect box = previewBounds;
+        previewPaint.setColor(accentColor);
+        canvas.drawRoundRect(box.left, box.top, box.right, box.bottom, dp(9), dp(9), previewPaint);
+        previewPaint.setColor(accentForeground);
+        float baseline = box.exactCenterY() - (previewPaint.ascent() + previewPaint.descent()) / 2;
+        CharSequence label = previewAnchor.getText();
+        canvas.drawText(label, 0, label.length(), box.exactCenterX(), baseline, previewPaint);
     }
 
     private void showAlternates(View anchor, String alternatives, boolean upper) {
@@ -1193,13 +1257,13 @@ public final class KeyboardPanel extends LinearLayout {
         showPopupAbove(anchor, popup, left - keyLeft);
     }
 
-    private void updateAlternate(MotionEvent event, float downX) {
-        if (Math.abs(event.getX() - downX) < dp(8) && event.getY() >= 0) {
+    private void updateAlternate(MotionEvent event, float downX, int index) {
+        if (Math.abs(event.getX(index) - downX) < dp(8) && event.getY(index) >= 0) {
             selectAlternate(defaultAlternateIndex);
             return;
         }
         alternateOptions.getLocationOnScreen(popupPosition);
-        int offset = (int) event.getRawX() - popupPosition[0] - dp(6);
+        int offset = (int) (event.getRawX() + event.getX(index) - event.getX()) - popupPosition[0] - dp(6);
         int width = alternateOptions.getChildAt(0).getWidth();
         if (width > 0) selectAlternate(Math.max(0, Math.min(alternateOptions.getChildCount() - 1,
                 offset / width)));
@@ -1301,8 +1365,8 @@ public final class KeyboardPanel extends LinearLayout {
     }
 
     private void schedule(Runnable action, long delay) {
-        handler.removeCallbacks(action);
         if (!pendingTouchCallbacks.contains(action)) pendingTouchCallbacks.add(action);
+        else handler.removeCallbacks(action);
         handler.postDelayed(action, delay);
     }
 
@@ -1312,6 +1376,7 @@ public final class KeyboardPanel extends LinearLayout {
     }
 
     private void cancelTouches() {
+        if (pendingTap != null) cancelTap(pendingTap);
         for (Runnable action : pendingTouchCallbacks) handler.removeCallbacks(action);
         pendingTouchCallbacks.clear();
         hideKeyPreview(null);
@@ -1326,10 +1391,6 @@ public final class KeyboardPanel extends LinearLayout {
     private int bodyHeight() {
         boolean extraRow = inputKind == 0 && preferences.numberRow();
         return dp(keyHeight * (extraRow ? 5 : 4) + 4);
-    }
-
-    private int stripCount() {
-        return Math.max(3, Math.min(6, preferences.stripCount()));
     }
 
     private int availableWidth() {
@@ -1365,7 +1426,7 @@ public final class KeyboardPanel extends LinearLayout {
         key.setAutoSizeTextTypeUniformWithConfiguration(Math.min(12, size), size, 1,
                 TypedValue.COMPLEX_UNIT_SP);
         key.setPadding(dp(1), 0, dp(1), 0);
-        key.setBackground(background(function ? functionColor : borders ? keyColor : backgroundColor, 6));
+        key.setBackground(keyBackground(function ? functionColor : borders ? keyColor : backgroundColor, 6));
         if (borders && !function) key.setElevation(dp(1));
         return key;
     }
@@ -1409,9 +1470,22 @@ public final class KeyboardPanel extends LinearLayout {
 
     private KeyboardIcon iconKey(Kind icon, String description, Runnable action) {
         KeyboardIcon key = icon(icon, description, action);
-        key.setBackground(background(functionColor, 7));
+        key.setBackground(keyBackground(functionColor, 7));
         touch(key, null);
         return key;
+    }
+
+    // Pressed keys change color immediately, without a ripple animating after release.
+    private GradientDrawable keyBackground(int color, int radius) {
+        int ink = dark ? Color.WHITE : 0xff242436;
+        int pressed = Color.rgb((4 * Color.red(color) + Color.red(ink)) / 5,
+                (4 * Color.green(color) + Color.green(ink)) / 5,
+                (4 * Color.blue(color) + Color.blue(ink)) / 5);
+        GradientDrawable shape = new GradientDrawable();
+        shape.setCornerRadius(dp(radius));
+        shape.setColor(new ColorStateList(new int[][]{{android.R.attr.state_pressed}, {}},
+                new int[]{pressed, color}));
+        return shape;
     }
 
     private RippleDrawable background(int color, int radius) {

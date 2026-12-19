@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Compare a git revision and/or the working tree with the same dictionary and workload.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+
+for revision in "${@:-worktree}"; do
+    echo "$revision"
+    build=$(mktemp -d "$tmp/rev.XXXXXX")
+    source_dir=core/src/main/java
+    if [[ "$revision" != worktree ]]; then
+        git archive "$revision" "$source_dir" | tar -x -C "$build"
+        source_dir="$build/$source_dir"
+    fi
+    javac -encoding UTF-8 -d "$build/classes" "$source_dir"/org/weboard/core/*.java core/benchmark/Lookup.java
+    java -Xms128m -Xmx256m -cp "$build/classes" Lookup app/src/main/assets/dictionary.txt
+done

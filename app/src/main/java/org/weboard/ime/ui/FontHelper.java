@@ -32,6 +32,12 @@ public final class FontHelper {
 
     private FontHelper() { }
 
+    /** Decode once on the dictionary worker, before publishing the first suggestions. */
+    public static void warmUp(Context context) {
+        for (ScriptFont font : ScriptFont.values()) font.get(context);
+        earlyLetters(context);
+    }
+
     private enum ScriptFont {
         CUNEIFORM("NotoSansCuneiform-Regular.ttf"),
         EGYPTIAN("NotoSansEgyptianHieroglyphs-Regular.otf"),

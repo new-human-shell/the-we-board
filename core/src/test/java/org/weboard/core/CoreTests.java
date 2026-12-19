@@ -25,6 +25,7 @@ public final class CoreTests {
         roundTrip();
         prefixAndCase();
         rankingAndAliases();
+        independentLookups();
         languagePairsFilterBeforeRankingAndDeduplication();
         noCandidateCap();
         immutableSnapshots();
@@ -216,6 +217,34 @@ public final class CoreTests {
         equal(4, usage.size(), "lookup does not mutate usage");
     }
 
+    private static void independentLookups() {
+        groups++;
+        List<Entry> rows = Arrays.asList(
+                new Entry("xz", "A", "first"),
+                new Entry("x", "B", "exact"),
+                new Entry("xy", "B", "alias"),
+                new Entry("xa", "C", "last"));
+        CandidateEngine engine = new CandidateEngine(rows);
+        Map<String, Integer> usage = new HashMap<>() {
+            @Override public Integer get(Object key) {
+                if (key.equals(rows.get(3).identity())) {
+                    // A nested lookup must leave both the outer exact and prefix state intact.
+                    outputs(engine.lookup("X", true, false, null), "B", "A", "C");
+                }
+                return super.get(key);
+            }
+        };
+        usage.put(rows.get(2).identity(), Integer.MAX_VALUE);
+        usage.put(rows.get(3).identity(), 1);
+        List<Candidate> ranked = engine.lookup("x", true, true, usage);
+        outputs(ranked, "B", "C", "A");
+        check(ranked.get(0).exact, "the exact tier wins over a learned completion");
+        outputs(engine.lookup("X", true, true, usage));
+        outputs(engine.lookup("x", false, true, null), "B");
+        outputs(engine.lookup("x", true, false, null), "B", "A", "C");
+        outputs(ranked, "B", "C", "A");
+    }
+
     private static void noCandidateCap() {
         groups++;
         StringBuilder source = new StringBuilder();
@@ -264,6 +293,10 @@ public final class CoreTests {
                 "enabled Proto-Sinaitic route uses the letter preview");
         check(!engine.lookup("house plan", false, false, null, proto).get(0).protoSinaitic,
                 "Egyptian route uses the Unicode sign");
+        Candidate preview = engine.lookup("house", true, false, null, egyptian).get(0);
+        check(!engine.lookup("house", true, false, null, proto).get(0).protoSinaitic,
+                "a completion respects a changed language filter");
+        check(preview.protoSinaitic, "a later filter change leaves the prior completion intact");
         outputs(engine.lookup("sky", false, false, null, SuggestionLanguages.column(SuggestionLanguages.Output.CUNEIFORM)));
         outputs(engine.lookup("hi", false, false, null, SuggestionLanguages.row(SuggestionLanguages.Input.ENGLISH)), "Hello");
         CandidateEngine legacy = new CandidateEngine(DictionaryParser.parse("name 名前\nnameless 名前ない\n").entries);

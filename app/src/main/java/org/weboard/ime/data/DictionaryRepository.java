@@ -37,6 +37,7 @@ public final class DictionaryRepository {
     private final AtomicFile file;
     private final AssetManager assets;
     private final SharedPreferences usage;
+    private Map<String, Integer> usageCache;
     private final ImePreferences preferences;
     private List<Entry> entries = Collections.emptyList();
     private long version = 1;
@@ -87,13 +88,15 @@ public final class DictionaryRepository {
     public synchronized String loadError() { return loadError; }
     public synchronized String text() { return DictionaryParser.export(entries); }
 
-    public Map<String, Integer> usageSnapshot() {
+    public synchronized Map<String, Integer> usageSnapshot() {
         if (!preferences.learnUsage() || preferences.incognito()) return Collections.emptyMap();
+        if (usageCache != null) return usageCache;
         Map<String, Integer> result = new HashMap<>();
         for (Map.Entry<String, ?> item : usage.getAll().entrySet()) {
             if (item.getValue() instanceof Integer count && count > 0) result.put(item.getKey(), count);
         }
-        return Collections.unmodifiableMap(result);
+        usageCache = Collections.unmodifiableMap(result);
+        return usageCache;
     }
 
     public int usageCount(String identity) {
@@ -108,10 +111,14 @@ public final class DictionaryRepository {
         if (candidate == null || !preferences.learnUsage() || preferences.incognito()) return;
         String key = candidate.identity();
         int previous = usageCount(key);
+        usageCache = null;
         usage.edit().putInt(key, previous >= 1_000_000 ? previous : previous + 1).apply();
     }
 
-    public synchronized void clearUsage() { usage.edit().clear().apply(); }
+    public synchronized void clearUsage() {
+        usageCache = Collections.emptyMap();
+        usage.edit().clear().apply();
+    }
 
     public synchronized void replace(List<Entry> incoming) throws IOException {
         Map<String, Entry> unique = new LinkedHashMap<>();

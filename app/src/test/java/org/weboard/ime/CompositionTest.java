@@ -1,11 +1,13 @@
 package org.weboard.ime;
 
 import android.content.Context;
+import android.os.SystemClock;
 import android.os.Vibrator;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.Selection;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
@@ -30,6 +32,7 @@ import org.robolectric.Shadows;
 import org.robolectric.shadows.ShadowVibrator;
 
 import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -43,6 +46,8 @@ public class CompositionTest {
     public static class TestIme extends WeboardService {
         InputConnection connection;
         EditorInfo info;
+        int presses;
+        @Override public void onKeyPress(int sound) { presses++; super.onKeyPress(sound); }
         @Override public InputConnection getCurrentInputConnection() { return connection; }
         @Override public EditorInfo getCurrentInputEditorInfo() { return info; }
     }
@@ -53,6 +58,8 @@ public class CompositionTest {
     private ImePreferences preferences;
     private DictionaryRepository repository;
     private int editorAction;
+    private int commits;
+    private int capsRequests;
 
     @Before public void create() throws Exception {
         Context context = RuntimeEnvironment.getApplication();
@@ -67,6 +74,14 @@ public class CompositionTest {
         controller = Robolectric.buildService(TestIme.class).create();
         ime = controller.get();
         connection = new BaseInputConnection(new View(context), true) {
+            @Override public boolean commitText(CharSequence text, int cursor) {
+                commits++;
+                return super.commitText(text, cursor);
+            }
+            @Override public int getCursorCapsMode(int flags) {
+                capsRequests++;
+                return super.getCursorCapsMode(flags);
+            }
             @Override public boolean performEditorAction(int action) { editorAction = action; return true; }
         };
         ime.connection = connection;
@@ -100,6 +115,60 @@ public class CompositionTest {
 
     private String text() { return connection.getEditable().toString(); }
     private void type(String text) { text.codePoints().forEach(cp -> ime.onText(new String(Character.toChars(cp)))); }
+
+    @Test public void touchFeedbackPrecedesTypingAndNeverDoublesOnRelease() {
+        View panel = ime.onCreateInputView();
+        panel.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.UNSPECIFIED);
+        panel.layout(0, 0, 1080, panel.getMeasuredHeight());
+        ArrayList<View> keys = new ArrayList<>();
+        panel.findViewsWithText(keys, "a, hold for @", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+        View key = keys.get(0);
+        touch(key, MotionEvent.ACTION_DOWN);
+        assertEquals(1, ime.presses);
+        assertEquals("", text());
+        touch(key, MotionEvent.ACTION_UP);
+        assertEquals("a", text());
+        assertEquals(1, ime.presses);
+        touch(key, MotionEvent.ACTION_DOWN);
+        touch(key, MotionEvent.ACTION_CANCEL);
+        assertEquals("a", text());
+        assertEquals(2, ime.presses);
+        key.performClick();
+        assertEquals("aa", text());
+        assertEquals(3, ime.presses);
+    }
+
+    private static void touch(View key, int action) {
+        long time = SystemClock.uptimeMillis();
+        MotionEvent event = MotionEvent.obtain(time, time, action, key.getWidth() / 2f, key.getHeight() / 2f, 0);
+        key.dispatchTouchEvent(event);
+        event.recycle();
+    }
+
+    @Test public void singleCommitFinishesEachWordWithoutACapsQueryInTheTouchHandler() {
+        ime.info.inputType |= InputType.TYPE_TEXT_FLAG_CAP_SENTENCES;
+        ime.onStartInput(ime.info, false);
+        capsRequests = 0;
+        type("unmapped ");
+        assertEquals(1, commits);
+        type("world.");
+        assertEquals(2, commits);
+        assertEquals("unmapped world.", text());
+        assertEquals(-1, BaseInputConnection.getComposingSpanStart(connection.getEditable()));
+        type(" ");
+        assertEquals(0, capsRequests);
+        ime.onUpdateSelection(15, 15, 16, 16, -1, -1);
+        assertEquals(1, capsRequests);
+        ime.onModeToggle();
+        type("Abc");
+        assertEquals(1, capsRequests);
+        assertEquals("unmapped world. Abc", text());
+        ime.onUpdateSelection(18, 18, 19, 19, -1, -1);
+        assertEquals(1, capsRequests);
+        ime.onUpdateSelection(19, 19, 0, 0, -1, -1);
+        assertEquals(2, capsRequests);
+    }
 
     @Test public void hapticIntensityChangesKeyPulsesAndHonorsOffSettings() {
         Settings.System.putInt(ime.getContentResolver(), Settings.System.HAPTIC_FEEDBACK_ENABLED, 1);
