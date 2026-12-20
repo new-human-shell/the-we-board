@@ -1,0 +1,29 @@
+name: We Board for iOS
+on:
+  workflow_dispatch:
+  push:
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  pull_request:
+    paths: ['ios/**', '.github/workflows/ios.yml']
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sh ./test.sh
+      - run: command -v xcodegen || brew install xcodegen
+      - run: xcodegen generate
+      - name: Build app and embedded keyboard
+        run: |
+          xcodebuild -project WeBoard.xcodeproj -scheme WeBoard -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData \
+            CODE_SIGNING_ALLOWED=NO build
+          test -d DerivedData/Build/Products/Debug-iphonesimulator/WeBoard.app/PlugIns/WeBoardKeyboard.appex
