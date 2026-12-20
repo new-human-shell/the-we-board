@@ -52,13 +52,15 @@ public class TypingModelTest {
                 new Candidate("tehn", "ten", "duplicate spelling", false),
                 new Candidate("tehu", "一", "", false));
         List<Candidate> all = TypingModel.combine(words, mappings);
-        assertSame(mappings.get(0), all.get(0));
-        assertEquals("the", all.get(1).output);
-        assertTrue(all.get(2).word);
+        assertEquals(mappings, all.subList(0, 3));
+        assertEquals("the", all.get(3).output);
         assertEquals(1, all.stream().filter(c -> c.output.equals("ten")).count());
         assertEquals(mappings, all.stream().filter(c -> !c.word).toList());
         assertThrows(UnsupportedOperationException.class, all::clear);
-        assertEquals("the", TypingModel.combine(words, mappings.subList(1, 3)).get(0).output);
+        List<Candidate> prefixes = TypingModel.combine(words, mappings.subList(1, 3));
+        assertSame(mappings.get(1), prefixes.get(0));
+        assertSame(mappings.get(2), prefixes.get(1));
+        assertEquals("the", prefixes.get(2).output);
     }
 
     @Test public void predictsByContextAndSpelling() {

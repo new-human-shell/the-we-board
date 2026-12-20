@@ -1,6 +1,6 @@
 # We Board
 
-An Android keyboard with twelve layouts and an optional dictionary for typing
+An Android keyboard with twelve layouts and a dictionary for typing
 characters and phrases by keyword or reading. Open **We Board → Try it** to enable
 the keyboard and choose it in Android. The gear opens settings.
 
@@ -16,11 +16,11 @@ Use **Export current settings** and **Import a file** to move supported options
 between We Board installations, including the [first iOS keyboard](ios/README.md).
 Export your keyword dictionary separately.
 
-Push to `master` to test and build We Board Preview. The site publisher signs
-successful Android builds and refreshes the existing download. Install Preview
-alongside the original We Board and select it in Android. Later previews update
-that installation, keeping its local data. For a local unsigned preview build,
-run `./gradlew -PpreviewCode=101 :app:assembleRelease`.
+Push to `master` to test and build We Board. The site publisher signs successful
+Android builds and refreshes the existing download. It updates the installation
+previously labeled **We Board Preview** in place, keeping its local data. The
+original 1.5 installation remains separate. For a local unsigned preview build,
+run `./gradlew -PpreviewCode=103 :app:assembleRelease`.
 
 ## Typing
 
@@ -71,8 +71,10 @@ images. These tools depend on the receiving app and installed services.
 
 ## We Board suggestions
 
-On English (US), open **Settings → We Board → Use We Board suggestions**.
-This adds mappings alongside ordinary English completions and corrections. Try `nan` for 男,
+On English (US), We Board suggestions are on by default. Exact mappings come
+first, then prefix matches fill any open spots in the first three cells.
+English completions follow. To turn mappings off, go to **Settings → We Board →
+Use We Board suggestions**. Try `nan` for 男,
 `hi` or `nichi` for 日, `munus`, `girl`, or `woman` for 𒊩, or `sar` for 𒊬.
 Tap a suggestion to insert it or open the chevron for every match.
 Exact mappings keep their literal spelling on Space by default. **Typing & candidates →

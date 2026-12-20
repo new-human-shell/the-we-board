@@ -79,7 +79,7 @@ public final class ImePreferences {
         return Collections.unmodifiableList(new ArrayList<>(items));
     }
 
-    public boolean weBoardEnabled() { return bool(WE_BOARD, false); }
+    public boolean weBoardEnabled() { return bool(WE_BOARD, true); }
     public boolean showSuggestions() { return bool("show_suggestions", true); }
     public boolean spaceSwipe() { return bool("space_swipe", true); }
     public boolean autoCorrect() { return bool("auto_correct", true); }

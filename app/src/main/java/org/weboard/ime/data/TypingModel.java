@@ -73,9 +73,8 @@ public final class TypingModel {
     }
 
     /**
-     * Give two of the initial three cells to normal typing. Preserve the order of
-     * each source and every mapping (including its font, note and usage tracking).
-     * An exact mapping protects its spelling from accidental replacement on Space.
+     * Show every exact mapping first and fill any remaining visible cells with
+     * prefix matches. Keep word suggestions within reach even for long prefixes.
      */
     public static List<Candidate> combine(List<Candidate> words, List<Candidate> mappings) {
         if (mappings.isEmpty()) return words;
@@ -89,11 +88,12 @@ public final class TypingModel {
         }
         if (unique.isEmpty()) return mappings;
         List<Candidate> result = new ArrayList<>(mappings.size() + unique.size());
+        int leading = Math.min(3, mappings.size());
+        while (leading < mappings.size() && mappings.get(leading).exact) leading++;
+        result.addAll(mappings.subList(0, leading));
         int count = Math.min(2, unique.size());
-        if (mappings.get(0).exact) result.add(mappings.get(0));
         result.addAll(unique.subList(0, count));
-        if (!mappings.get(0).exact) result.add(mappings.get(0));
-        result.addAll(mappings.subList(1, mappings.size()));
+        result.addAll(mappings.subList(leading, mappings.size()));
         result.addAll(unique.subList(count, unique.size()));
         return Collections.unmodifiableList(result);
     }

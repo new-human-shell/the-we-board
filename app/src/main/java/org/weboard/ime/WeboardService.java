@@ -542,9 +542,15 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
                 return null;
             }
         }
-        if (choices.isEmpty()) return null;
-        Candidate first = choices.get(0);
-        return first.word && first.exact && first.trigger.equals(lastWord(composing.toString())) ? first : null;
+        // Exact triggers protect the spelling. A prefix can lead the strip
+        // without preventing correction of the word typed before Space.
+        for (Candidate choice : choices) {
+            if (choice.word) {
+                return choice.exact && choice.trigger.equals(lastWord(composing.toString())) ? choice : null;
+            }
+            if (choice.exact) return null;
+        }
+        return null;
     }
 
     private boolean finishWord(InputConnection connection, String suffix) {

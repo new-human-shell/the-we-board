@@ -100,6 +100,8 @@ public class SettingsRenderingTest {
             assertTrue(preferences.languageSwitchKey());
             activity.onBackPressed();
             openSection(root, "We Board");
+            assertTrue(preferences.weBoardEnabled());
+            openSection(root, "Use We Board suggestions");
             assertFalse(preferences.weBoardEnabled());
             openSection(root, "Use We Board suggestions");
             assertTrue(preferences.weBoardEnabled());

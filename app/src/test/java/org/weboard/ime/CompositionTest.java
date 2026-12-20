@@ -65,7 +65,7 @@ public class CompositionTest {
     @Before public void create() throws Exception {
         Context context = RuntimeEnvironment.getApplication();
         preferences = new ImePreferences(context);
-        preferences.shared().edit().clear().putBoolean(ImePreferences.WE_BOARD, true).commit();
+        preferences.shared().edit().clear().commit();
         Field singleton = DictionaryRepository.class.getDeclaredField("instance");
         singleton.setAccessible(true);
         singleton.set(null, null);
@@ -202,11 +202,15 @@ public class CompositionTest {
     }
 
     @Test public void candidateReplacesReadingAndInsertsWholeSequence() throws Exception {
-        type("woman");
+        type("woma");
+        List<String> signsInStrip = List.of("女", "𒊩", "𒃲𒊩");
+        assertEquals(signsInStrip, candidates().stream().limit(3).map(c -> c.output).toList());
+        type("n");
         assertEquals("woman", text());
         List<Candidate> found = candidates();
-        assertEquals(4, found.stream().filter(c -> !c.word).count());
-        assertEquals(2, found.subList(0, 3).stream().filter(c -> c.word).count());
+        assertEquals(signsInStrip, found.stream().limit(3).map(c -> c.output).toList());
+        assertEquals("𓁐", found.get(3).output);
+        assertTrue(found.get(4).word);
         Candidate signs = found.stream().filter(c -> c.output.equals("𒃲𒊩")).findFirst().orElseThrow();
         ime.onCandidate(signs);
         assertEquals("𒃲𒊩", text());
@@ -386,7 +390,9 @@ public class CompositionTest {
 
     @Test public void correctionsPunctuationAndUndoWorkWithMappings() throws Exception {
         type("Teh");
-        assertEquals("The", candidates().get(0).output);
+        List<Candidate> choices = candidates();
+        assertEquals("扌", choices.get(0).output); // prefix of "tehen"
+        assertTrue(choices.stream().anyMatch(c -> c.word && c.exact && c.output.equals("The")));
         ime.onSpace();
         assertEquals("The ", text());
         ime.onBackspace();

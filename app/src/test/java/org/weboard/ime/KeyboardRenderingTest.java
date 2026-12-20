@@ -18,6 +18,7 @@ import org.weboard.core.CandidateEngine;
 import org.weboard.core.DictionaryParser;
 import org.weboard.core.Entry;
 import org.weboard.ime.data.ImePreferences;
+import org.weboard.ime.data.TypingModel;
 import org.weboard.ime.ui.KeyboardPanel;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -104,11 +105,14 @@ public class KeyboardRenderingTest {
         Activity activity = activity(theme);
         KeyboardPanel panel = new KeyboardPanel(activity, new NoOpListener());
         activity.setContentView(panel);
-        List<Candidate> candidates = new CandidateEngine(starterEntries(activity))
+        List<Candidate> mappings = new CandidateEngine(starterEntries(activity))
                 .lookup("woman", false, false, Collections.emptyMap());
+        List<Candidate> words = new TypingModel(activity).suggest("en-US", "woman", "");
+        assertTrue(!words.isEmpty());
+        List<Candidate> candidates = TypingModel.combine(words, mappings);
         panel.setCandidates("woman", candidates);
-        assertEquals(4, candidates.size());
-        assertNotNull(findDescription(panel, "Expand all 4 suggestions"));
+        assertEquals(4, mappings.size());
+        assertNotNull(findDescription(panel, "Expand all " + candidates.size() + " suggestions"));
         assertNotNull(findDescriptionStartingWith(panel, "𒃲𒊩, woman"));
         List<String> labels = new ArrayList<>(List.of("?123", "English", ",", ".", "女", "𒊩", "𒃲𒊩"));
         for (char letter : "abcdefghijklmnopqrstuvwxyz".toCharArray()) labels.add(String.valueOf(letter));

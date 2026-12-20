@@ -378,6 +378,7 @@ public class CoreIntegrationTest {
     }
 
     @Test public void microphoneIsOptionalAndThreePredictionsShareTheTypingStrip() {
+        preferences.shared().edit().putBoolean(ImePreferences.WE_BOARD, false).apply();
         KeyboardPanel panel = new KeyboardPanel(application, new RecordingListener());
         requireDescription(panel, "Keyboard tools");
         requireDescription(panel, "Voice typing");
@@ -586,7 +587,7 @@ public class CoreIntegrationTest {
         KeyboardPanel panel = new KeyboardPanel(application, listener);
         String[] samples = {"q", "ק", "ς", "й", "ʔ", "q", "q", "ㅂ", "q", "q", "ɡ", "క"};
         StringBuilder expected = new StringBuilder();
-        assertFalse(preferences.weBoardEnabled());
+        assertTrue(preferences.weBoardEnabled());
         assertEquals(samples.length, preferences.enabledLayouts().size());
         for (String sample : samples) {
             panel.reloadPreferences();

@@ -7,8 +7,8 @@ android {
         applicationId 'org.weboard.ime'
         minSdk 26
         targetSdk 35
-        versionCode 8
-        versionName '1.6.0'
+        versionCode 9
+        versionName '1.6.1'
         testInstrumentationRunner 'org.weboard.ime.TouchBenchmark'
     }
     compileOptions {
@@ -35,7 +35,6 @@ if (providers.gradleProperty('previewCode').isPresent()) {
     def code = providers.gradleProperty('previewCode').get().toInteger()
     if (code < 1) throw new GradleException('previewCode must be positive')
     android.buildTypes.release.applicationIdSuffix = '.preview'
-    android.sourceSets.release.res.srcDir('src/preview/res')
     androidComponents.onVariants(androidComponents.selector().withBuildType('release')) { variant ->
         variant.outputs.each { it.versionCode.set(code) }
     }
