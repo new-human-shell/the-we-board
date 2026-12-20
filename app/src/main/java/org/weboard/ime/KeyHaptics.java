@@ -73,7 +73,8 @@ final class KeyHaptics {
         lastPress = -1;
         if (down < 0 || SystemClock.uptimeMillis() - down <= RELEASE_AFTER_MS
                 || keyboard == null || !keyboard.isHapticFeedbackEnabled()) return;
-        keyboard.performHapticFeedback(Build.VERSION.SDK_INT >= 27
-                ? HapticFeedbackConstants.KEYBOARD_RELEASE : HapticFeedbackConstants.VIRTUAL_KEY_RELEASE);
+        // Android 8.0 has KEYBOARD_TAP but no supported release effect.
+        if (Build.VERSION.SDK_INT >= 27)
+            keyboard.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_RELEASE);
     }
 }

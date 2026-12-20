@@ -2,7 +2,10 @@ package org.weboard.ime;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.view.inputmethod.InputMethodInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.LinearLayout;
@@ -95,12 +98,40 @@ final class KeyboardImport {
         }
     }
 
+    // Some keyboards expose a public settings activity but keep their values
+    // private. Let people compare the switches without losing this draft.
+    private void addComparison(LinearLayout page) {
+        if (draft.source != Source.GBOARD && draft.source != Source.SAMSUNG) return;
+        InputMethodManager manager = owner.getSystemService(InputMethodManager.class);
+        try {
+            for (InputMethodInfo ime : manager.getEnabledInputMethodList()) {
+                if (Source.of(ime.getPackageName()) != draft.source) continue;
+                String screen = ime.getSettingsActivity();
+                if (screen == null || screen.isEmpty()) continue;
+                if (screen.startsWith(".")) screen = ime.getPackageName() + screen;
+                Intent intent = new Intent(Intent.ACTION_MAIN).setClassName(ime.getPackageName(), screen);
+                page.addView(views.button("Check " + draft.source.label + " settings", () -> {
+                    try {
+                        owner.startActivity(intent);
+                    } catch (ActivityNotFoundException | SecurityException unavailable) {
+                        Toast.makeText(owner, "Open the keyboard’s settings from Android Settings.",
+                                Toast.LENGTH_SHORT).show();
+                    }
+                }));
+                return;
+            }
+        } catch (SecurityException unavailable) {
+            // The review is usable even if the device hides the IME list.
+        }
+    }
+
     private void showReview(LinearLayout page) {
         boolean file = draft.source == Source.FILE;
         views.section(page, draft.source.label);
         if (!file) views.addParagraph(page, draft.source == Source.APPLE
                 ? "Apple keeps your settings private. Match the switches to Settings → General → Keyboard on your iPhone."
                 : "Android settings can differ from your keyboard’s own preferences. Suggested values are estimates.");
+        addComparison(page);
         if (draft.values.getBoolean("unsupported"))
             views.addParagraph(page, "Some languages have no matching We Board layout. Choose the ones you want below.");
         List<View> detected = new ArrayList<>(), suggested = new ArrayList<>();

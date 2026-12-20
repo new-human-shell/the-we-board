@@ -9,7 +9,9 @@ the keyboard and choose it in Android. The gear opens settings.
 Open **Import keyboard settings** on first launch or from Settings. Android can share
 the selected keyboard, some language layouts and system typing preferences. Review
 them alongside the proposed settings. Gboard, Samsung and Apple keep their own
-private switches and typing history separate. You can adjust the switches by hand.
+private switches and typing history separate. Tap **Check Gboard settings** or
+**Check Samsung Keyboard settings** when available, then return to the review to
+match any private switches by hand.
 Use **Export current settings** and **Import a file** to move supported options
 between We Board installations, including the [first iOS keyboard](ios/README.md).
 Export your keyword dictionary separately.

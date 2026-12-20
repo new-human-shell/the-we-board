@@ -6,6 +6,7 @@ import android.app.Application;
 import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.view.inputmethod.InputMethodSubtype;
 import android.widget.TextView;
@@ -71,6 +72,24 @@ public class KeyboardImportTest {
             tap(root, "Skip for now");
             assertFalse(preferences.autoCorrect());
             assertFalse(preferences.sound());
+        }
+    }
+
+    @Test public void comparingAnEnabledKeyboardOpensItsSettingsWithoutApplyingTheDraft() {
+        String source = "com.google.android.inputmethod.latin";
+        Settings.Secure.putString(app.getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD, source + "/.LatinIME");
+        InputMethodInfo info = new InputMethodInfo(source, source + ".LatinIME", "Gboard", ".Settings");
+        Shadows.shadowOf(app.getSystemService(InputMethodManager.class))
+                .setEnabledInputMethodInfoList(java.util.List.of(info));
+        try (var controller = Robolectric.buildActivity(SettingsActivity.class).setup()) {
+            View root = controller.get().findViewById(android.R.id.content);
+            tap(root, "Review Gboard");
+            tap(root, "Check Gboard settings");
+            var opened = Shadows.shadowOf(controller.get()).getNextStartedActivity();
+            assertEquals(source, opened.getComponent().getPackageName());
+            assertEquals(source + ".Settings", opened.getComponent().getClassName());
+            assertNull(opened.getExtras());
+            assertTrue(preferences.shared().getAll().isEmpty());
         }
     }
 
