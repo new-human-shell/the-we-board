@@ -62,6 +62,11 @@ public class SettingsRenderingTest {
             assertNotNull(findText(root, "Export"));
             assertNotNull(findText(root, "person"));
             render(root, "weboard-dictionary.png");
+            activity.onBackPressed();
+            openSection(root, "Dictionary format");
+            settle(activity);
+            assertNotNull(findText(root, "Add built-in words"));
+            assertNotNull(findText(root, "Uninstall built-in words"));
         }
     }
 
@@ -277,7 +282,7 @@ public class SettingsRenderingTest {
 
     private ActivityController<SettingsActivity> start(String theme) {
         new ImePreferences(RuntimeEnvironment.getApplication()).shared().edit().clear()
-                .putString("theme", theme).commit();
+                .putBoolean(KeyboardImport.OFFERED, true).putString("theme", theme).commit();
         return Robolectric.buildActivity(SettingsActivity.class).setup();
     }
 

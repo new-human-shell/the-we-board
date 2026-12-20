@@ -33,6 +33,11 @@ public final class TypingModel {
         this.assets = assets;
     }
 
+    /** Load the active layout before the user finishes their first word. */
+    public void warmUp(String language) {
+        load(language);
+    }
+
     /** An empty query requests likely next words. Only a confident autocorrection is marked exact. */
     public List<Candidate> suggest(String language, String query, String previousWord) {
         if (query.length() > 30 || query.isEmpty() && (previousWord == null || previousWord.isEmpty())
@@ -65,6 +70,32 @@ public final class TypingModel {
             corrections(key, !known, ranking);
         }
         return ranking.finish();
+    }
+
+    /**
+     * Give two of the initial three cells to normal typing. Preserve the order of
+     * each source and every mapping (including its font, note and usage tracking).
+     * An exact mapping protects its spelling from accidental replacement on Space.
+     */
+    public static List<Candidate> combine(List<Candidate> words, List<Candidate> mappings) {
+        if (mappings.isEmpty()) return words;
+        if (words.isEmpty()) return mappings;
+        List<Candidate> unique = new ArrayList<>(words.size());
+        words: for (Candidate word : words) {
+            for (Candidate mapping : mappings) {
+                if (mapping.output.equals(word.output)) continue words;
+            }
+            unique.add(word);
+        }
+        if (unique.isEmpty()) return mappings;
+        List<Candidate> result = new ArrayList<>(mappings.size() + unique.size());
+        int count = Math.min(2, unique.size());
+        if (mappings.get(0).exact) result.add(mappings.get(0));
+        result.addAll(unique.subList(0, count));
+        if (!mappings.get(0).exact) result.add(mappings.get(0));
+        result.addAll(mappings.subList(1, mappings.size()));
+        result.addAll(unique.subList(count, unique.size()));
+        return Collections.unmodifiableList(result);
     }
 
     /** Trail contains the letter keys crossed in order, including keys between turns. */
@@ -129,7 +160,19 @@ public final class TypingModel {
         for (int i = 0; i <= key.length(); i++) {
             String left = key.substring(0, i), right = key.substring(i);
             if (i > 0 && !left.endsWith("'") && !right.startsWith("'")) {
-                correction(left + "'" + right, 0, unknown, result);
+                // Missing apostrophes are much more likely than an unrelated
+                // letter substitution. Leave real words like "were" untouched.
+                boolean english = words.language.equals("en-US");
+                boolean contraction = english && (unknown || key.equals("cant") || key.equals("wont")
+                        || key.equals("whats") || key.equals("hows")) && switch (right) {
+                    case "t", "m", "d", "ve", "ll", "re" -> true;
+                    case "s" -> switch (left) {
+                        case "he", "she", "that", "what", "who", "how", "there", "here", "where", "when" -> true;
+                        default -> false;
+                    };
+                    default -> false;
+                };
+                correction(left + "'" + right, contraction ? -60 : 0, contraction || !english && unknown, result);
             }
             if (key.length() < 3) continue;
             if (i < key.length()) {
@@ -203,11 +246,22 @@ public final class TypingModel {
             if (slot == 0) auto = correct;
         }
 
+        // Avoid rewriting identifiers, product names and mixed-case abbreviations.
+        private boolean plainWord() {
+            for (int i = 0; i < query.length(); i++) {
+                char c = query.charAt(i);
+                if (i > 0 && Character.isUpperCase(c)) return false;
+                if (!Character.isLetter(c) && c != '\'' && c != '’') return false;
+            }
+            return true;
+        }
+
         List<Candidate> finish() {
-            boolean confident = auto && !upper && (size == 1 || scores[0] - scores[1] >= 10);
+            boolean confident = auto && !upper && plainWord()
+                    && (size == 1 || scores[0] - scores[1] >= 10);
             List<Candidate> candidates = new ArrayList<>(size);
             for (int i = 0; i < size; i++) {
-                candidates.add(new Candidate(query, results[i], "", i == 0 && confident));
+                candidates.add(Candidate.word(query, results[i], i == 0 && confident));
             }
             return Collections.unmodifiableList(candidates);
         }

@@ -5,18 +5,12 @@ import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.inputmethodservice.InputMethodService;
-import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.os.VibrationAttributes;
-import android.os.VibrationEffect;
-import android.os.Vibrator;
-import android.provider.Settings;
 import android.text.InputType;
-import android.view.HapticFeedbackConstants;
 import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import android.view.View;
@@ -42,27 +36,23 @@ import org.weboard.ime.ui.KeyboardPanel;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /** Real system IME: composing readings belong to the current editor connection. */
 public class WeboardService extends InputMethodService implements KeyboardPanel.Listener {
-    private static final int KEY_VIBRATION_MS = 16;
     private static final int DOUBLE_SPACE_TIMEOUT_MS = 400;
-    private static final AudioAttributes TOUCH_AUDIO_ATTRIBUTES = new AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build();
-
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final StringBuilder composing = new StringBuilder();
     private ImePreferences preferences;
-    private Vibrator vibrator;
+    private KeyHaptics haptics;
     private AudioManager audio;
-    private VibrationEffect customPulse;
-    private int pulseIntensity;
     private int capsFlags;
     private boolean directLetter;
     private DictionaryRepository repository;
@@ -70,7 +60,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
     private long indexedVersion = -1;
     private long requestId;
     private long sessionId;
-    private Future<?> pendingLookup;
+    private Future<List<Candidate>> pendingLookup;
     private boolean destroyed;
     private boolean dictionaryLoading;
     private boolean sensitive;
@@ -93,6 +83,8 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
     private boolean dictionaryMode;
     private boolean suppressCorrections;
     private boolean selectWhenReady;
+    private boolean reverted;
+    private boolean suggestedSpace;
     private String corrected = "", original = "";
 
     private boolean dictionary() {
@@ -112,6 +104,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
 
     private void clearContext() {
         previousWord = corrected = original = "";
+        reverted = suggestedSpace = false;
         selectWhenReady = false;
     }
 
@@ -144,6 +137,8 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         layout = preferences.activeLayout();
         dictionaryMode = preferences.weBoardEnabled();
         typing = new TypingModel(getApplicationContext());
+        String initialLayout = layout;
+        worker.execute(() -> typing.warmUp(initialLayout));
         preferences.shared().registerOnSharedPreferenceChangeListener(preferenceListener);
         configureFeedback();
         reloadDictionary();
@@ -345,6 +340,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         corrected = "";
         if (selectWhenReady) commitRaw();
         if (rawMode || sensitive || numeric) {
+            suggestedSpace = false;
             directLetter = rawMode && text.length() == 1 && Character.isLetterOrDigit(text.charAt(0))
                     && (capsFlags & InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS) == 0;
             connection.commitText(text, 1);
@@ -365,10 +361,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
             if (isReadingText(text) && composing.length() < 96 && !layout.startsWith("mul-")) {
                 appendReading(connection, text);
             } else {
-                previousWord = "";
-                boolean punctuation = text.length() == 1 && ".,!?;:".contains(text);
-                commitLiteral(connection, punctuation && preferences.autoSpace() && !suppressCorrections
-                        && !Conversion.supports(layout) ? text + " " : text);
+                finishToken(connection, text);
             }
             return;
         }
@@ -377,13 +370,14 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         boolean matches = (boundary > 0 || !reading)
                 && engine.hasPrefix(composing + text, preferences.caseSensitive(), preferences.disabledLanguagePairs());
         if (!reading && !matches) {
-            commitLiteral(connection, text);
+            finishToken(connection, text);
             return;
         }
         if (boundary > 0 && !matches) {
             // The phrase no longer matches. Keep its completed words and look up the current word.
             connection.beginBatchEdit();
             try {
+                previousWord = lastWord(composing.substring(0, boundary - 1));
                 connection.commitText(composing.substring(0, boundary), 1);
                 composing.delete(0, boundary);
                 appendReading(connection, text);
@@ -396,6 +390,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
     }
 
     private void appendReading(InputConnection connection, String text) {
+        reverted = suggestedSpace = false;
         composing.append(text);
         String query = composing.toString();
         connection.setComposingText(preedit(query), 1);
@@ -422,11 +417,15 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
             String committed = corrected;
             corrected = "";
             CharSequence before = connection.getTextBeforeCursor(committed.length(), 0);
-            if (before != null && committed.contentEquals(before) && connection.getSelectedText(0) == null) {
+            CharSequence selected = connection.getSelectedText(0);
+            if (before != null && committed.contentEquals(before) && (selected == null || selected.length() == 0)) {
                 connection.beginBatchEdit();
                 try {
-                    connection.deleteSurroundingText(committed.length(), 0);
+                    if (!connection.deleteSurroundingText(committed.length(), 0)) return;
+                    previousWord = "";
+                    lastSpaceTap = -1;
                     appendReading(connection, original);
+                    reverted = true;
                 } finally { connection.endBatchEdit(); }
                 return;
             }
@@ -468,11 +467,9 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         long previousTap = lastSpaceTap;
         lastSpaceTap = -1;
         corrected = "";
-        if (composing.length() > 0 && !rawMode && !sensitive && !numeric && !dictionary()) {
-            String word = composing.toString();
-            boolean ready = candidatesFor.equals(word);
+        if (composing.length() > 0 && !rawMode && !sensitive && !numeric) {
             if (layout.startsWith("zh-")) {
-                if (!ready) { selectWhenReady = true; return; }
+                if (!candidatesFor.contentEquals(composing)) { selectWhenReady = true; return; }
                 if (!candidates.isEmpty() && candidates.get(0).exact) commitCandidate(candidates.get(0));
                 else commitRaw();
                 return;
@@ -481,32 +478,23 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
                 commitRaw();
                 return;
             }
-            if (ready && preferences.autoCorrect() && !suppressCorrections
-                    && !Conversion.supports(layout) && !candidates.isEmpty() && candidates.get(0).exact) {
-                original = word;
-                previousWord = candidates.get(0).output;
-                corrected = previousWord + " ";
-                connection.commitText(corrected, 1);
-                resetComposition();
-                lastSpaceTap = SystemClock.uptimeMillis();
-                updateCandidates();
-                return;
-            }
-            previousWord = word;
-        } else if (dictionary() && composing.length() > 0 && !rawMode && !sensitive && !numeric) {
-            boolean caseSensitive = preferences.caseSensitive();
-            long disabled = preferences.disabledLanguagePairs();
-            if (engine.hasPrefix(composing + " ", caseSensitive, disabled)) {
-                appendReading(connection, " ");
-                return;
-            }
-            if (preferences.spaceSelectsCandidate()) {
-                // Check the live reading even when the suggestion strip is still updating.
-                Candidate exact = engine.bestExact(composing.toString(), caseSensitive,
-                        mayRankByUsage() ? repository::usageCount : null, disabled);
-                if (exact != null) {
-                    commitCandidate(exact);
+            if (dictionary()) {
+                boolean caseSensitive = preferences.caseSensitive();
+                long disabled = preferences.disabledLanguagePairs();
+                if (engine.hasPrefix(composing + " ", caseSensitive, disabled)) {
+                    // A phrase can stay open while English next-word suggestions continue.
+                    if (!caseSensitive && "i".contentEquals(composing) && canCorrect()) composing.setCharAt(0, 'I');
+                    appendReading(connection, " ");
                     return;
+                }
+                if (preferences.spaceSelectsCandidate()) {
+                    // Check the live reading even when the strip is still updating.
+                    Candidate exact = engine.bestExact(composing.toString(), caseSensitive,
+                            mayRankByUsage() ? repository::usageCount : null, disabled);
+                    if (exact != null) {
+                        commitCandidate(exact);
+                        return;
+                    }
                 }
             }
         }
@@ -517,10 +505,81 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
                 && variation != InputType.TYPE_TEXT_VARIATION_URI
                 && variation != InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
                 && variation != InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS;
+        suggestedSpace = false;
         if (doubleSpace && previousTap >= 0 && now - previousTap < DOUBLE_SPACE_TIMEOUT_MS
-                && insertDoubleSpacePeriod(connection)) return;
-        if (commitLiteral(connection, " ") && doubleSpace) lastSpaceTap = now;
+                && insertDoubleSpacePeriod(connection)) {
+            clearContext();
+            resetComposition();
+            return;
+        }
+        if (finishWord(connection, " ") && doubleSpace) lastSpaceTap = now;
         if (!previousWord.isEmpty()) updateCandidates();
+    }
+
+    private static String lastWord(String text) {
+        return text.substring(text.lastIndexOf(' ') + 1);
+    }
+
+    private boolean canCorrect() {
+        return !sensitive && !numeric && !rawMode && !suppressCorrections && !reverted
+                && !Conversion.supports(layout) && preferences.autoCorrect();
+    }
+
+    private Candidate correction() {
+        if (!canCorrect() || composing.length() == 0) return null;
+        List<Candidate> choices = candidates;
+        if (!candidatesFor.contentEquals(composing)) {
+            if (pendingLookup == null) return null;
+            // The next thumb can land before the worker's posted UI callback.
+            // Read the same result, with a short deadline so a cold model or a
+            // large import cannot stall typing. Never apply an older spelling.
+            try {
+                choices = pendingLookup.get(4, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return null;
+            } catch (CancellationException | ExecutionException | TimeoutException unavailable) {
+                return null;
+            }
+        }
+        if (choices.isEmpty()) return null;
+        Candidate first = choices.get(0);
+        return first.word && first.exact && first.trigger.equals(lastWord(composing.toString())) ? first : null;
+    }
+
+    private boolean finishWord(InputConnection connection, String suffix) {
+        Candidate replacement = correction();
+        previousWord = suffix.equals(" ") ? lastWord(composing.toString()) : "";
+        if (replacement == null) return commitLiteral(connection, suffix);
+        String typed = composing.toString();
+        String output = typed.substring(0, typed.lastIndexOf(' ') + 1) + replacement.output + suffix;
+        boolean committed = connection.commitText(output, 1);
+        if (committed) {
+            original = typed;
+            corrected = output;
+            if (suffix.equals(" ")) previousWord = replacement.output;
+        }
+        resetComposition();
+        return committed;
+    }
+
+    private void finishToken(InputConnection connection, String text) {
+        boolean punctuation = text.length() == 1 && ".,!?;:".contains(text) && !suppressCorrections
+                && !Conversion.supports(layout);
+        // A suggestion inserts a convenience space. Punctuation immediately
+        // after that tap belongs next to the word. Never consume a manual space.
+        if (suggestedSpace && punctuation && composing.length() == 0 && !previousWord.isEmpty()) {
+            String expected = previousWord + " ";
+            CharSequence before = connection.getTextBeforeCursor(expected.length(), 0);
+            CharSequence selected = connection.getSelectedText(0);
+            if (before != null && expected.contentEquals(before) && (selected == null || selected.length() == 0)) {
+                connection.deleteSurroundingText(1, 0);
+            }
+        }
+        suggestedSpace = false;
+        previousWord = "";
+        if (punctuation) finishWord(connection, preferences.autoSpace() ? text + " " : text);
+        else commitLiteral(connection, text);
     }
 
     private boolean insertDoubleSpacePeriod(InputConnection connection) {
@@ -547,6 +606,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         InputConnection connection = getCurrentInputConnection();
         if (connection == null) return;
         feedback(AudioManager.FX_KEYPRESS_RETURN);
+        corrected = previousWord = "";
         directLetter = false;
         EditorInfo info = getCurrentInputEditorInfo();
         if (info != null && (info.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) == 0) {
@@ -562,7 +622,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
                 return;
             }
         }
-        commitLiteral(connection, "\n");
+        finishWord(connection, "\n");
     }
 
     @Override public void onCandidate(Candidate candidate) {
@@ -571,8 +631,8 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
                 || candidateLanguageFilter != preferences.disabledLanguagePairs()) return;
         boolean offered = false;
         for (Candidate available : candidates) {
-            if (available == candidate || available.trigger.equals(candidate.trigger)
-                    && available.output.equals(candidate.output)) {
+            if (available == candidate || available.word == candidate.word
+                    && available.trigger.equals(candidate.trigger) && available.output.equals(candidate.output)) {
                 offered = true;
                 break;
             }
@@ -586,14 +646,19 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
     private void commitCandidate(Candidate candidate) {
         InputConnection connection = getCurrentInputConnection();
         if (connection == null) return;
-        boolean predict = !dictionary() && !Conversion.supports(layout);
-        boolean space = predict || dictionary() && preferences.appendSpace();
-        connection.commitText(candidate.output + (space ? " " : ""), 1);
-        previousWord = predict ? candidate.output : "";
-        if (dictionary() && repository != null && !noLearning && !preferences.incognito()) repository.recordSelection(candidate);
+        boolean space = candidate.word || dictionary() && preferences.appendSpace();
+        // A normal word replaces the last token only. A mapping replaces the full phrase.
+        String prefix = candidate.word ? composing.substring(0, composing.lastIndexOf(" ") + 1) : "";
+        connection.commitText(prefix + candidate.output + (space ? " " : ""), 1);
+        corrected = "";
+        previousWord = candidate.word ? candidate.output : "";
+        suggestedSpace = candidate.word;
+        if (!candidate.word && dictionary() && repository != null && !noLearning && !preferences.incognito()) {
+            repository.recordSelection(candidate);
+        }
         resetComposition();
         if (panel != null) panel.collapseCandidates();
-        if (predict) updateCandidates();
+        if (candidate.word) updateCandidates();
     }
 
     @Override public void onRawText() { feedback(AudioManager.FX_KEYPRESS_STANDARD); commitRaw(); }
@@ -620,6 +685,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
 
     private void resetComposition() {
         selectWhenReady = false;
+        reverted = false;
         directLetter = false;
         lastSpaceTap = -1;
         composing.setLength(0);
@@ -644,12 +710,15 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         final long request = ++requestId;
         final long session = sessionId;
         if (pendingLookup != null) pendingLookup.cancel(false);
+        pendingLookup = null;
         final String language = layout;
-        final String context = previousWord;
+        final int boundary = query.lastIndexOf(' ') + 1;
+        final String context = boundary == 0 ? previousWord : lastWord(query.substring(0, boundary - 1));
         final boolean dictionary = dictionary();
         final boolean convert = Conversion.supports(language);
-        final boolean predict = !dictionary && !convert && !suppressCorrections
-                && preferences.showSuggestions() && !layout.startsWith("mul-");
+        final boolean showWords = preferences.showSuggestions();
+        final boolean predict = !convert && !suppressCorrections && !layout.startsWith("mul-")
+                && (showWords || preferences.autoCorrect() && !query.isEmpty());
         if (query.isEmpty() && (!predict || context.isEmpty()) || sensitive || rawMode || numeric
                 || !predict && !dictionary && !convert) {
             candidates = Collections.emptyList();
@@ -668,10 +737,14 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         final DictionaryRepository ranking = dictionary && mayRankByUsage() ? repository : null;
         pendingLookup = worker.submit(() -> {
             Map<String, Integer> usage = ranking == null ? null : ranking.usageSnapshot();
-            List<Candidate> result = dictionary
-                    ? currentEngine.lookup(query, prefixes, caseSensitive, usage, disabled)
-                    : convert ? conversion.lookup(getApplicationContext(), language, query)
-                    : typing.suggest(language, "te-IN".equals(language) ? KeyRows.telugu(query) : query, context);
+            String token = query.substring(boundary);
+            List<Candidate> words = predict
+                    ? typing.suggest(language, "te-IN".equals(language) ? KeyRows.telugu(token) : token, context)
+                    : Collections.emptyList();
+            List<Candidate> mappings = dictionary
+                    ? currentEngine.lookup(query, prefixes, caseSensitive, usage, disabled) : Collections.emptyList();
+            List<Candidate> result = convert ? conversion.lookup(getApplicationContext(), language, query)
+                    : TypingModel.combine(words, mappings);
             main.post(() -> {
                 if (destroyed || request != requestId || session != sessionId || !query.contentEquals(composing)) return;
                 candidates = result;
@@ -680,8 +753,9 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
                 if (selectWhenReady) {
                     if (result.isEmpty() || !result.get(0).exact) commitRaw();
                     else commitCandidate(result.get(0));
-                } else if (panel != null) panel.setCandidates(preedit(query), result);
+                } else if (panel != null) panel.setCandidates(preedit(query), showWords || convert ? result : mappings);
             });
+            return result;
         });
     }
 
@@ -887,8 +961,10 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
 
     @Override public void onGlide(String trail) {
         InputConnection connection = getCurrentInputConnection();
-        if (connection == null || sensitive || numeric || !preferences.glideTyping()) return;
+        if (connection == null || sensitive || numeric || rawMode || !preferences.glideTyping()) return;
         if (composing.length() > 0) commitLiteral(connection, " ");
+        corrected = "";
+        suggestedSpace = false;
         String language = layout;
         long session = sessionId;
         long request = ++requestId;
@@ -906,6 +982,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
                 candidateLanguageFilter = preferences.disabledLanguagePairs();
                 candidates = result.subList(1, result.size());
                 if (panel != null) panel.setCandidates(word, candidates);
+                if (dictionary()) updateCandidates();
             });
         });
     }
@@ -958,42 +1035,18 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
 
     private void configureFeedback() {
         audio = preferences.sound() ? getSystemService(AudioManager.class) : null;
-        pulseIntensity = preferences.haptics() ? preferences.hapticIntensity() : 0;
-        vibrator = getSystemService(Vibrator.class);
-        customPulse = null;
+        haptics = new KeyHaptics(this, preferences);
     }
 
     @Override public void onKeyPress(int sound) {
-        vibrateOnKeyPress();
         if (audio != null) audio.playSoundEffect(sound, preferences.keyVolume());
+        haptics.press(panel);
     }
+
+    @Override public void onKeyRelease() { haptics.release(panel); }
 
     private void feedback(int sound) {
         if (panel == null || !panel.isCompletingPress()) onKeyPress(sound);
-    }
-
-    private void vibrateOnKeyPress() {
-        if (panel == null || !panel.isHapticFeedbackEnabled() || pulseIntensity == 0) return;
-        if (Build.VERSION.SDK_INT >= 27 && pulseIntensity == ImePreferences.DEFAULT_HAPTIC_INTENSITY
-                && panel.isAttachedToWindow()) {
-            // Let the device choose its tuned keyboard tick and honor system settings.
-            panel.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_PRESS);
-            return;
-        }
-        if (vibrator == null || Settings.System.getInt(getContentResolver(),
-                Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 0) return;
-        if (customPulse == null) {
-            if (!vibrator.hasVibrator()) return;
-            customPulse = vibrator.hasAmplitudeControl()
-                    ? VibrationEffect.createOneShot(KEY_VIBRATION_MS, Math.round(255 * pulseIntensity / 100f))
-                    : VibrationEffect.createOneShot(Math.max(1, Math.round(KEY_VIBRATION_MS * pulseIntensity / 100f)),
-                            VibrationEffect.DEFAULT_AMPLITUDE);
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            vibrator.vibrate(customPulse, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH));
-        } else {
-            vibrator.vibrate(customPulse, TOUCH_AUDIO_ATTRIBUTES);
-        }
     }
 
     @Override public void onDestroy() {

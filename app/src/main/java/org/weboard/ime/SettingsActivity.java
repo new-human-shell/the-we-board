@@ -58,6 +58,8 @@ public final class SettingsActivity extends Activity {
     static final String OPEN_TOOLBAR = "org.weboard.ime.OPEN_TOOLBAR";
     private static final int IMPORT_DOCUMENT = 40;
     private static final int EXPORT_DOCUMENT = 41;
+    static final int IMPORT_SETTINGS = 42;
+    static final int EXPORT_SETTINGS = 43;
     private static final int PAGE_SIZE = 80;
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -87,6 +89,7 @@ public final class SettingsActivity extends Activity {
     private boolean destroyed;
     private boolean dark;
     private SettingsViews views;
+    private KeyboardImport keyboardImport;
 
     @Override public void onCreate(Bundle state) {
         preferences = new ImePreferences(this);
@@ -102,8 +105,12 @@ public final class SettingsActivity extends Activity {
             if (uri != null) pendingImport = Uri.parse(uri);
         } else {
             settingsSection = requestedSection(getIntent());
+            if (settingsSection == null && !getIntent().getBooleanExtra(OPEN_SETTINGS, false)
+                    && !preferences.bool(KeyboardImport.OFFERED, false)) settingsSection = Section.IMPORT;
         }
         views = new SettingsViews(this, dark);
+        keyboardImport = new KeyboardImport(this, views, preferences, this::renderPage,
+                () -> showSettingsSection(null), state == null ? null : state.getBundle("keyboard_import"));
         buildShell();
         renderPage();
     }
@@ -144,6 +151,7 @@ public final class SettingsActivity extends Activity {
 
     @Override public void onSaveInstanceState(Bundle state) {
         if (settingsSection != null) state.putString("settings_section", settingsSection.name());
+        if (settingsSection == Section.IMPORT) state.putBundle("keyboard_import", keyboardImport.save());
         state.putString("query", query);
         state.putString("trial_draft", trialDraft);
         if (pendingImport != null) state.putString("pending_import", pendingImport.toString());
@@ -164,6 +172,7 @@ public final class SettingsActivity extends Activity {
 
     private void navigateUp() {
         if (settingsSection == null) finish();
+        else if (settingsSection == Section.IMPORT) keyboardImport.back();
         else showSettingsSection(settingsSection.parent());
     }
 
@@ -278,6 +287,7 @@ public final class SettingsActivity extends Activity {
                 if (pendingImport != null) readImport(pendingImport);
             });
         } else if (settingsSection == Section.DICTIONARY) dictionaryPage();
+        else if (settingsSection == Section.IMPORT) keyboardImport.populate(scrollPage());
         else if (settingsSection == Section.TRIAL) tryPage();
         else if (settingsSection == Section.FORMAT) formatPage();
         else {
@@ -487,7 +497,20 @@ public final class SettingsActivity extends Activity {
         super.onActivityResult(request, result, data);
         if (result != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
-        if (request == IMPORT_DOCUMENT) {
+        if (request == IMPORT_SETTINGS) {
+            runTask("Reading keyboard settings…", () -> {
+                try (var input = getContentResolver().openInputStream(uri)) {
+                    return KeyboardProfile.read(input);
+                }
+            }, profile -> {
+                if (settingsSection == Section.IMPORT) keyboardImport.review(profile);
+            });
+        } else if (request == EXPORT_SETTINGS) {
+            runTask("Exporting keyboard settings…", () -> {
+                DictionaryDocuments.write(getContentResolver(), uri, KeyboardProfile.export(preferences));
+                return true;
+            }, done -> toast("Keyboard settings exported"));
+        } else if (request == IMPORT_DOCUMENT) {
             try {
                 if ((data.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) {
                     getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -550,6 +573,28 @@ public final class SettingsActivity extends Activity {
             refreshDictionary();
             renderPage();
             toast(String.format(Locale.getDefault(), "Dictionary ready · %,d mappings", count));
+        });
+    }
+
+    private void confirmRemoveBuiltInWords() {
+        runTask("Checking built-in words…", repository::builtInCount, count -> {
+            if (settingsSection != Section.FORMAT) return;
+            if (count == 0) {
+                toast("No built-in words installed");
+                return;
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle(String.format(Locale.getDefault(), "Uninstall %,d built-in mappings?", count))
+                    .setMessage("Your edits and personal mappings stay. In dictionaries from older versions, "
+                            + "an exact copy of a built-in mapping counts as built-in. "
+                            + "You can add the built-in words again here.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Uninstall", (dialog, which) ->
+                            runTask("Removing built-in words…", repository::removeBuiltInEntries, removed -> {
+                                if (settingsSection == Section.FORMAT) refreshPage();
+                                else refreshDictionary();
+                                toast(String.format(Locale.getDefault(), "Removed %,d built-in mappings", removed));
+                            })).show();
         });
     }
 
@@ -662,6 +707,7 @@ public final class SettingsActivity extends Activity {
         LinearLayout defaults = views.card();
         views.addParagraph(defaults, "Cuneiform, Egyptian hieroglyphs, Proto-Sinaitic mnemonics, Paleo-Hebrew letters, Hanzi and Kanji components, and other alphabet families.");
         defaults.addView(views.button("Add built-in words", this::addBuiltInWords));
+        defaults.addView(views.button("Uninstall built-in words", this::confirmRemoveBuiltInWords));
         views.addParagraph(defaults, dictionarySummary());
         content.addView(defaults, views.cardParams());
     }

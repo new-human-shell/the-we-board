@@ -14,6 +14,7 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 
 import org.weboard.core.Candidate;
+import org.weboard.core.Entry;
 import org.weboard.core.SuggestionLanguages;
 import org.weboard.core.SuggestionLanguages.Input;
 import org.weboard.core.SuggestionLanguages.Output;
@@ -178,12 +179,13 @@ public class CompositionTest {
         motor.setHasVibrator(true);
         motor.setHasAmplitudeControl(false);
 
+        preferences.shared().edit().putInt(ImePreferences.HAPTIC_INTENSITY, 6).apply();
         type("a");
         assertTrue(motor.isVibrating());
-        long defaultPulse = motor.getMilliseconds();
+        assertEquals(6, motor.getMilliseconds());
         preferences.shared().edit().putInt(ImePreferences.HAPTIC_INTENSITY, 100).apply();
         type("b");
-        assertTrue(motor.getMilliseconds() > defaultPulse);
+        assertEquals(100, motor.getMilliseconds());
 
         vibrator.cancel();
         preferences.shared().edit().putInt(ImePreferences.HAPTIC_INTENSITY, 0).apply();
@@ -203,11 +205,13 @@ public class CompositionTest {
         type("woman");
         assertEquals("woman", text());
         List<Candidate> found = candidates();
-        assertEquals(4, found.size());
-        ime.onCandidate(found.get(2));
+        assertEquals(4, found.stream().filter(c -> !c.word).count());
+        assertEquals(2, found.subList(0, 3).stream().filter(c -> c.word).count());
+        Candidate signs = found.stream().filter(c -> c.output.equals("𒃲𒊩")).findFirst().orElseThrow();
+        ime.onCandidate(signs);
         assertEquals("𒃲𒊩", text());
         assertEquals(-1, BaseInputConnection.getComposingSpanStart(connection.getEditable()));
-        assertEquals(Integer.valueOf(1), repository.usageSnapshot().get(found.get(2).identity()));
+        assertEquals(Integer.valueOf(1), repository.usageSnapshot().get(signs.identity()));
     }
 
     @Test public void aliasesAndSpaceCommitWithoutUnwantedSpace() {
@@ -336,7 +340,7 @@ public class CompositionTest {
         ime.info.imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
         ime.onStartInput(ime.info, false);
         type("woman");
-        assertEquals(4, candidates().size());
+        assertEquals(4, candidates().stream().filter(c -> !c.word).count());
         enableSpaceConversion();
         ime.onSpace();
         assertEquals("女", text());
@@ -378,6 +382,101 @@ public class CompositionTest {
         ime.onStartInput(ime.info, false);
         type("sky"); ime.onSpace();
         assertEquals("𒀭", text());
+    }
+
+    @Test public void correctionsPunctuationAndUndoWorkWithMappings() throws Exception {
+        type("Teh");
+        assertEquals("The", candidates().get(0).output);
+        ime.onSpace();
+        assertEquals("The ", text());
+        ime.onBackspace();
+        assertEquals("Teh", text());
+        drain();
+        ime.onSpace();
+        assertEquals("Teh ", text());
+        type("wrold");
+        drain();
+        ime.onText("!");
+        assertEquals("Teh world!", text());
+        ime.onBackspace();
+        assertEquals("Teh wrold", text());
+        drain();
+        ime.onText("!");
+        assertEquals("Teh wrold!", text());
+        preferences.shared().edit().putBoolean("auto_space", true).apply();
+        type(" dont");
+        drain();
+        ime.onText(".");
+        assertEquals("Teh wrold! don't. ", text());
+    }
+
+    @Test public void tappingAnEnglishCompletionNeverLearnsAMapping() throws Exception {
+        type("wo");
+        List<Candidate> choices = candidates();
+        assertTrue(choices.stream().anyMatch(c -> !c.word));
+        Candidate word = choices.stream().filter(c -> c.word).findFirst().orElseThrow();
+        ime.onCandidate(word);
+        assertEquals(word.output + " ", text());
+        type("thank");
+        drain();
+        ime.onSpace();
+        Candidate next = candidates().stream().filter(c -> c.output.equals("you")).findFirst().orElseThrow();
+        ime.onCandidate(next);
+        assertEquals(word.output + " thank you ", text());
+        ime.onText("!");
+        assertEquals(word.output + " thank you!", text());
+        assertTrue(repository.usageSnapshot().isEmpty());
+    }
+
+    @Test public void phraseCompletionsPreservePreviousEnglishWords() throws Exception {
+        type("ox he");
+        List<Candidate> choices = candidates();
+        assertTrue(choices.stream().anyMatch(c -> c.output.equals("𐤀")));
+        Candidate word = choices.stream().filter(c -> c.word).findFirst().orElseThrow();
+        ime.onCandidate(word);
+        assertEquals("ox " + word.output + " ", text());
+    }
+
+    @Test public void exactUserTriggerStaysLiteralAndSpaceConversionRemainsOptional() throws Exception {
+        repository.merge(List.of(new Entry("teh", "my custom phrase", "")));
+        ime.onStartInput(ime.info, true);
+        drain();
+        type("teh");
+        List<Candidate> choices = candidates();
+        assertEquals("my custom phrase", choices.get(0).output);
+        assertTrue(choices.stream().anyMatch(c -> c.word && c.output.equals("the")));
+        ime.onSpace();
+        assertEquals("teh ", text());
+        enableSpaceConversion();
+        type("teh");
+        ime.onSpace();
+        assertEquals("teh my custom phrase", text());
+    }
+
+    @Test public void autocorrectionWorksIndependentlyOfStripVisibility() throws Exception {
+        preferences.shared().edit().putBoolean(ImePreferences.WE_BOARD, false)
+                .putBoolean("show_suggestions", false).commit();
+        type("teh");
+        drain();
+        ime.onSpace();
+        assertEquals("the ", text());
+        type(" ");
+        assertEquals("the. ", text());
+        assertTrue(candidates().isEmpty());
+    }
+
+    @Test public void disablingCorrectionsOrEnteringAnAddressPreservesSpelling() throws Exception {
+        preferences.shared().edit().putBoolean("auto_correct", false).apply();
+        type("teh");
+        assertTrue(candidates().stream().anyMatch(c -> c.word && c.output.equals("the")));
+        ime.onSpace();
+        preferences.shared().edit().putBoolean("auto_correct", true).apply();
+        ime.info.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS;
+        ime.onStartInput(ime.info, false);
+        type("teh");
+        assertTrue(candidates().stream().noneMatch(c -> c.word));
+        type(".word");
+        assertEquals("teh teh.word", text());
     }
 
     @Test public void ordinaryKeyboardCorrectsRevertsAndPredictsWithPackagedWords() throws Exception {

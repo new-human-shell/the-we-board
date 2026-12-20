@@ -33,12 +33,32 @@ public class TypingModelTest {
         corrects("hrllo", "hello");
         corrects("tomorow", "tomorrow");
         corrects("dont", "don't");
-        for (String typed : Arrays.asList("h", "hell", "hello", "HELLO", "TEH", "xyz123")) {
+        corrects("weve", "we've");
+        corrects("cant", "can't");
+        corrects("wont", "won't");
+        corrects("youre", "you're");
+        corrects("youd", "you'd");
+        for (String typed : Arrays.asList("h", "hell", "hello", "HELLO", "TEH", "xyz123", "iM", "ds", "well", "were", "shell", "ill", "its", "se7en")) {
             for (Candidate candidate : typing.suggest("en-US", typed, "")) {
                 assertNotEquals(typed, candidate.output);
                 assertFalse(candidate.exact);
             }
         }
+    }
+
+    @Test public void normalSuggestionsAndEveryMappingShareAnImmutableList() {
+        List<Candidate> words = typing.suggest("en-US", "teh", "");
+        List<Candidate> mappings = List.of(new Candidate("teh", "𒀭", "", true),
+                new Candidate("tehn", "ten", "duplicate spelling", false),
+                new Candidate("tehu", "一", "", false));
+        List<Candidate> all = TypingModel.combine(words, mappings);
+        assertSame(mappings.get(0), all.get(0));
+        assertEquals("the", all.get(1).output);
+        assertTrue(all.get(2).word);
+        assertEquals(1, all.stream().filter(c -> c.output.equals("ten")).count());
+        assertEquals(mappings, all.stream().filter(c -> !c.word).toList());
+        assertThrows(UnsupportedOperationException.class, all::clear);
+        assertEquals("the", TypingModel.combine(words, mappings.subList(1, 3)).get(0).output);
     }
 
     @Test public void predictsByContextAndSpelling() {

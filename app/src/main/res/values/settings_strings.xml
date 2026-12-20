@@ -6,6 +6,6 @@
     <string name="trial_selected">✓ We Board is selected</string>
     <string name="trial_enabled">✓ Enabled · choose it to start typing</string>
     <string name="trial_setup">Two steps to start typing</string>
-    <string name="trial_ready">On the English keyboard, try sky, alpha, fire, or ox head. Tap a suggestion or open the chevron to browse every match.</string>
+    <string name="trial_ready">On the English keyboard, try sky, alpha, fire, or ox head. Tap a suggestion or open the chevron to browse every match. Undo an automatic correction with Backspace.</string>
     <string name="trial_enable">Type normally here. To try sky → 𒀭 or alpha → α, switch to English (US) and turn on We Board suggestions.</string>
 </resources>

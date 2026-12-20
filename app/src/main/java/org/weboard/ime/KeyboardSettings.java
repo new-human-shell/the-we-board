@@ -32,7 +32,7 @@ final class KeyboardSettings {
         PRIVACY("Privacy"), ABOUT("About"), HELP("Help & feedback"),
         TOOLBAR("Toolbar"), RESIZE("Resize"), DICTIONARY("Dictionary"), TRIAL("Try it"),
         FORMAT("Dictionary format"), PAIRS("Suggestion languages"), TYPING("Typing & candidates"),
-        RANKING("Personalization");
+        RANKING("Personalization"), IMPORT("Import keyboard settings");
 
         final String title;
         Section(String title) { this.title = title; }
@@ -68,7 +68,8 @@ final class KeyboardSettings {
         List<String> languages = new ArrayList<>();
         for (String id : preferences.enabledLayouts()) languages.add(Layouts.name(id));
         indexGroup(content, link(LANGUAGES, Kind.GLOBE, String.join(", ", languages)),
-                link(PREFERENCES, Kind.PREFERENCES), link(THEME, Kind.THEME));
+                link(PREFERENCES, Kind.PREFERENCES), link(THEME, Kind.THEME),
+                link(IMPORT, Kind.KEYBOARD, "Gboard, Samsung, Apple or a We Board file"));
         indexGroup(content, link(CORRECTIONS, Kind.CORRECTIONS), link(GLIDE, Kind.GLIDE),
                 link(VOICE, Kind.VOICE), link(EMOJI, Kind.EMOJI));
         indexGroup(content, link(CLIPBOARD, Kind.CLIPBOARD),
@@ -106,8 +107,13 @@ final class KeyboardSettings {
                     toggle("Enable glide typing", "Slide your finger across letters to enter words", "glide_typing", true),
                     toggle("Enable gesture delete", "Slide left from the delete key to delete words", "swipe_delete", true),
                     toggle("Enable gesture cursor control", "Slide across the spacebar to move the cursor", "space_swipe", true));
-            case VOICE -> views.group(content, toggle("Use voice typing",
-                    "Use the device’s speech input service", "voice_typing", true));
+            case VOICE -> {
+                View voice = toggle("Use voice typing", "Use the device’s speech input service", "voice_typing", true);
+                View hide = toggle("Hide microphone while typing", "Make room for more suggestions",
+                        ImePreferences.HIDE_MIC_WHILE_TYPING, true);
+                dependsOn(hide, voice, true);
+                views.group(content, voice, hide);
+            }
             case EMOJI -> views.group(content, emojiKey(), emojiSize());
             case CLIPBOARD -> showClipboard(content);
             case WE_BOARD -> showWeBoard(content);
@@ -126,7 +132,7 @@ final class KeyboardSettings {
                 views.addParagraph(content, "To suggest a change, visit the project on GitHub.");
                 views.addParagraph(content, REPOSITORY + "/issues").setTextIsSelectable(true);
             }
-            case DICTIONARY, FORMAT, TRIAL -> throw new IllegalStateException("Expected a dictionary page");
+            case DICTIONARY, FORMAT, TRIAL, IMPORT -> throw new IllegalStateException("Expected a dedicated page");
         }
     }
 
@@ -164,8 +170,12 @@ final class KeyboardSettings {
         View sound = toggle("Sound", "Play when tapping keys", "sound", false);
         View volume = slider("Volume", "key_volume", -1, 100, -1, "%");
         View vibration = toggle("Keyboard vibration", null, ImePreferences.HAPTICS, true);
-        View strength = slider("Vibration strength on keypress", ImePreferences.HAPTIC_INTENSITY,
-                0, 100, ImePreferences.DEFAULT_HAPTIC_INTENSITY, "%");
+        View strength = KeyHaptics.systemControlled(activity)
+                ? views.preferenceRow("Vibration strength on keypress", "Android keyboard settings", null,
+                        () -> activity.startActivity(KeyHaptics.systemSettings()))
+                : slider("Vibration strength on keypress", ImePreferences.HAPTIC_INTENSITY,
+                        -1, 100, ImePreferences.DEFAULT_HAPTIC_INTENSITY,
+                        KeyHaptics.supportsClick(activity.getSystemService(android.os.Vibrator.class)) ? "%" : " ms");
         dependsOn(volume, sound, true);
         dependsOn(strength, vibration, true);
         views.group(content, sound, volume, vibration, strength,
@@ -254,7 +264,7 @@ final class KeyboardSettings {
 
     private void showWeBoard(LinearLayout content) {
         views.group(content, toggle("Use We Board suggestions",
-                "Type an English keyboard trigger like sky for 𒀭 or alpha for α", ImePreferences.WE_BOARD, false));
+                "Show your mappings alongside English suggestions. Try sky for 𒀭 or alpha for α.", ImePreferences.WE_BOARD, false));
         views.section(content, "Mappings");
         views.group(content, link(DICTIONARY, Kind.DICTIONARY, "Search, edit, import and export mappings"),
                 link(PAIRS, Kind.GLOBE), link(TYPING, Kind.PREFERENCES), link(RANKING, Kind.PRIVACY));

@@ -20,16 +20,25 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Base64;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Process-wide snapshot with transactional disk replacement. Does not use the network. */
 public final class DictionaryRepository {
     public static final int MAX_IMPORT_BYTES = 16 * 1024 * 1024;
     private static final String DICTIONARY = "dictionary.txt";
+    // Private trailer, written in the same atomic transaction as its rows. Never
+    // included in exports or interpreted as ownership when importing user files.
+    private static final String BUILT_IN_ROWS = "# weboard built-in rows ";
+    // One bit per row (at least four UTF-8 bytes each), encoded as Base64.
+    private static final int MAX_SAVED_BYTES = MAX_IMPORT_BYTES + 1024 * 1024;
     // Fingerprints of the dictionaries as serialized by the previous releases.
     private static final String DEFAULTS_1_1 = "7b35317d8fe5457e99c26166ec110eed398eab62c9932a11cfe3f146a2bba044";
     private static final String DEFAULTS_1_2 = "6787fe0afb83938c225fa0ca5d355ce5d56d3c5028cca91df5e83e51d6cfcd47";
@@ -40,6 +49,7 @@ public final class DictionaryRepository {
     private Map<String, Integer> usageCache;
     private final ImePreferences preferences;
     private List<Entry> entries = Collections.emptyList();
+    private BitSet builtInRows;
     private long version = 1;
     private String loadError;
 
@@ -65,17 +75,19 @@ public final class DictionaryRepository {
             if (existing) {
                 String saved;
                 try (InputStream input = file.openRead()) {
-                    saved = readUtf8(input);
+                    saved = readUtf8(input, MAX_SAVED_BYTES);
                 }
                 entries = parseEntries(saved, "The saved dictionary contains invalid entries. Import a corrected copy to recover it.");
-                if (isPreviousDefault(saved)) {
-                    List<Entry> updated = builtInEntries();
-                    save(updated);
-                    entries = updated;
+                int trailer = saved.lastIndexOf("\n" + BUILT_IN_ROWS);
+                if (trailer >= 0) {
+                    String data = saved.substring(trailer + 1 + BUILT_IN_ROWS.length()).trim();
+                    builtInRows = BitSet.valueOf(Base64.getDecoder().decode(data));
+                    if (builtInRows.length() > entries.size()) throw new IOException("Invalid built-in word index.");
+                } else if (isPreviousDefault(saved)) {
+                    seedBuiltIns();
                 }
             } else {
-                entries = builtInEntries();
-                save(entries);
+                seedBuiltIns();
             }
         } catch (IOException | RuntimeException exception) {
             // Keep the original disk file untouched when reading fails.
@@ -123,18 +135,72 @@ public final class DictionaryRepository {
     public synchronized void replace(List<Entry> incoming) throws IOException {
         Map<String, Entry> unique = new LinkedHashMap<>();
         for (Entry entry : incoming) unique.merge(entry.identity(), entry, Entry::withLanguagePairsFrom);
-        commit(new ArrayList<>(unique.values()));
+        commit(new ArrayList<>(unique.values()), new BitSet());
     }
 
     public synchronized void merge(List<Entry> incoming) throws IOException {
-        Map<String, Entry> unique = new LinkedHashMap<>();
-        for (Entry entry : entries) unique.put(entry.identity(), entry);
-        for (Entry entry : incoming) unique.merge(entry.identity(), entry, Entry::withLanguagePairsFrom);
-        commit(new ArrayList<>(unique.values()));
+        BitSet rows = (BitSet) installedRows().clone();
+        List<Entry> changed = new ArrayList<>(entries);
+        Map<String, Integer> positions = new HashMap<>();
+        for (int i = 0; i < entries.size(); i++) positions.put(entries.get(i).identity(), i);
+        for (Entry entry : incoming) {
+            Integer at = positions.putIfAbsent(entry.identity(), changed.size());
+            if (at == null) changed.add(entry);
+            else if (rows.get(at)) {
+                // A personal import owns this mapping, even if identical to the bundle.
+                changed.set(at, entry);
+                rows.clear(at);
+            } else changed.set(at, changed.get(at).withLanguagePairsFrom(entry));
+        }
+        commit(changed, rows);
     }
 
-    public void addBuiltInEntries() throws IOException {
-        merge(builtInEntries());
+    private void seedBuiltIns() throws IOException {
+        List<Entry> bundled = builtInEntries();
+        BitSet rows = new BitSet();
+        rows.set(0, bundled.size());
+        commit(bundled, rows);
+    }
+
+    private BitSet installedRows() throws IOException {
+        if (loadError != null) throw new IOException(loadError);
+        if (builtInRows == null) {
+            // Legacy dictionaries have no origin information. Match every field,
+            // including the note and language pairs, to preserve edited mappings.
+            Set<Entry> bundled = new HashSet<>(builtInEntries());
+            builtInRows = new BitSet();
+            for (int i = 0; i < entries.size(); i++) {
+                if (bundled.contains(entries.get(i))) builtInRows.set(i);
+            }
+        }
+        return builtInRows;
+    }
+
+    public synchronized void addBuiltInEntries() throws IOException {
+        BitSet rows = (BitSet) installedRows().clone();
+        List<Entry> changed = new ArrayList<>(entries);
+        Set<String> keys = new HashSet<>();
+        for (Entry entry : entries) keys.add(entry.identity());
+        for (Entry entry : builtInEntries()) {
+            if (keys.add(entry.identity())) {
+                rows.set(changed.size());
+                changed.add(entry);
+            }
+        }
+        if (changed.size() != entries.size()) commit(changed, rows);
+    }
+
+    public synchronized int builtInCount() throws IOException {
+        return installedRows().cardinality();
+    }
+
+    public synchronized int removeBuiltInEntries() throws IOException {
+        BitSet rows = installedRows();
+        if (rows.isEmpty()) return 0;
+        List<Entry> kept = new ArrayList<>();
+        for (int i = 0; i < entries.size(); i++) if (!rows.get(i)) kept.add(entries.get(i));
+        commit(kept, new BitSet());
+        return rows.cardinality();
     }
 
     private List<Entry> builtInEntries() throws IOException {
@@ -161,8 +227,15 @@ public final class DictionaryRepository {
 
     public synchronized void remove(Entry entry) throws IOException {
         List<Entry> changed = new ArrayList<>(entries);
-        changed.removeIf(existing -> existing.identity().equals(entry.identity()));
-        commit(changed);
+        BitSet rows = (BitSet) installedRows().clone();
+        for (int i = 0; i < changed.size(); i++) {
+            if (changed.get(i).identity().equals(entry.identity())) {
+                changed.remove(i);
+                for (int j = i; j < entries.size(); j++) rows.set(j, rows.get(j + 1));
+                commit(changed, rows);
+                return;
+            }
+        }
     }
 
     public synchronized void upsert(Entry original, Entry replacement) throws IOException {
@@ -181,23 +254,28 @@ public final class DictionaryRepository {
             if (current.identity().equals(replacement.identity())) throw new IOException("That trigger and output pair already exists.");
         }
         changed.add(Math.min(position, changed.size()), replacement);
-        commit(changed);
+        BitSet rows = (BitSet) installedRows().clone();
+        rows.clear(position);
+        commit(changed, rows);
     }
 
-    private void commit(List<Entry> changed) throws IOException {
-        save(changed);
+    private void commit(List<Entry> changed, BitSet rows) throws IOException {
+        save(changed, rows);
         entries = Collections.unmodifiableList(new ArrayList<>(changed));
+        builtInRows = rows;
         version++;
         loadError = null;
     }
 
-    private void save(List<Entry> changed) throws IOException {
+    private void save(List<Entry> changed, BitSet rows) throws IOException {
         byte[] bytes = DictionaryParser.export(changed).getBytes(StandardCharsets.UTF_8);
         if (bytes.length > MAX_IMPORT_BYTES) throw new IOException("The dictionary exceeds the 16 MiB limit.");
+        String trailer = BUILT_IN_ROWS + Base64.getEncoder().encodeToString(rows.toByteArray()) + "\n";
         FileOutputStream output = null;
         try {
             output = file.startWrite();
             output.write(bytes);
+            output.write(trailer.getBytes(StandardCharsets.UTF_8));
             file.finishWrite(output);
         } catch (IOException | RuntimeException exception) {
             if (output != null) file.failWrite(output);
@@ -208,12 +286,16 @@ public final class DictionaryRepository {
 
     /** Strict UTF-8, with a size limit applied before allocating an unbounded string. */
     public static String readUtf8(InputStream input) throws IOException {
+        return readUtf8(input, MAX_IMPORT_BYTES);
+    }
+
+    private static String readUtf8(InputStream input, int limit) throws IOException {
         if (input == null) throw new IOException("The selected file could not be opened.");
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         byte[] buffer = new byte[8192];
         int count;
         while ((count = input.read(buffer)) != -1) {
-            if (bytes.size() + count > MAX_IMPORT_BYTES) throw new IOException("Choose a UTF-8 text file no larger than 16 MiB.");
+            if (bytes.size() + count > limit) throw new IOException("Choose a UTF-8 text file no larger than 16 MiB.");
             bytes.write(buffer, 0, count);
         }
         try {

@@ -138,6 +138,72 @@ public class CoreIntegrationTest {
                 "女", "𒊩", "𒃲𒊩");
     }
 
+    @Test public void uninstallPreservesEditsAndDoesNotReseedOnRestart() throws Exception {
+        DictionaryRepository repository = DictionaryRepository.get(application);
+        List<Entry> seeded = repository.snapshot();
+        assertEquals(seeded.size(), repository.builtInCount());
+        Entry original = seeded.get(1);
+        Entry edited = new Entry(original.trigger, original.output, "personal note", original.languagePairs);
+        Entry custom = new Entry(original.trigger, "my other choice", "");
+        repository.upsert(original, edited);
+        repository.remove(seeded.get(0));
+        repository.upsert(null, custom);
+        resetRepositorySingleton();
+        repository = DictionaryRepository.get(application);
+        assertEquals(seeded.size() - 2, repository.removeBuiltInEntries());
+        assertEquals(Arrays.asList(edited, custom), repository.snapshot());
+        assertEquals(0, repository.removeBuiltInEntries());
+        repository.addBuiltInEntries();
+        repository.addBuiltInEntries();
+        assertEquals(seeded.size() - 1, repository.builtInCount());
+        assertEquals(seeded.size() + 1, repository.snapshot().size());
+        assertEquals(edited, repository.snapshot().get(0));
+        repository.removeBuiltInEntries();
+        resetRepositorySingleton();
+        assertEquals(Arrays.asList(edited, custom), DictionaryRepository.get(application).snapshot());
+    }
+
+    @Test public void explicitlyImportedDuplicatesBelongToTheUserAcrossReinstalls() throws Exception {
+        DictionaryRepository repository = DictionaryRepository.get(application);
+        List<Entry> bundled = repository.snapshot();
+        Entry first = bundled.get(0);
+        Entry second = bundled.get(1);
+        repository.replace(Collections.singletonList(first));
+        repository.addBuiltInEntries();
+        repository.merge(Collections.singletonList(second));
+        assertFalse(repository.text().contains("# weboard built-in rows"));
+        resetRepositorySingleton();
+        repository = DictionaryRepository.get(application);
+        assertEquals(bundled.size() - 2, repository.removeBuiltInEntries());
+        assertEquals(Arrays.asList(first, second), repository.snapshot());
+    }
+
+    @Test public void oldFlatDictionaryOnlyLosesUnchangedBundleEntries() throws Exception {
+        File dictionary = new File(application.getFilesDir(), "dictionary.txt");
+        List<Entry> bundled = DictionaryRepository.get(application).snapshot();
+        Entry original = bundled.get(0);
+        Entry edited = new Entry(original.trigger, original.output, "legacy edit", original.languagePairs);
+        Entry custom = new Entry("myword", "my phrase", "");
+        String legacy = DictionaryParser.export(Arrays.asList(edited, bundled.get(1), custom));
+        Files.write(dictionary.toPath(), legacy.getBytes(StandardCharsets.UTF_8));
+        resetRepositorySingleton();
+        DictionaryRepository repository = DictionaryRepository.get(application);
+        assertEquals(1, repository.removeBuiltInEntries());
+        assertEquals(Arrays.asList(edited, custom), repository.snapshot());
+    }
+
+    @Test public void removingAllBuiltInsLeavesAnEmptyDictionaryAfterRestart() throws Exception {
+        DictionaryRepository repository = DictionaryRepository.get(application);
+        int count = repository.snapshot().size();
+        assertEquals(count, repository.removeBuiltInEntries());
+        resetRepositorySingleton();
+        repository = DictionaryRepository.get(application);
+        assertNull(repository.loadError());
+        assertTrue(repository.snapshot().isEmpty());
+        repository.addBuiltInEntries();
+        assertEquals(count, repository.snapshot().size());
+    }
+
     @Test public void editingPreservesPositionAndRejectsDuplicatesWithoutChangingDisk() throws Exception {
         DictionaryRepository repository = DictionaryRepository.get(application);
         Entry first = new Entry("x", "一", "one");
@@ -188,6 +254,8 @@ public class CoreIntegrationTest {
         DictionaryRepository repository = DictionaryRepository.get(application);
         assertNotNull(repository.loadError());
         assertTrue(repository.snapshot().isEmpty());
+        assertThrows(IOException.class, repository::removeBuiltInEntries);
+        assertThrows(IOException.class, repository::addBuiltInEntries);
         assertEquals(corrupt, new String(Files.readAllBytes(dictionary.toPath()), StandardCharsets.UTF_8));
         repository.replace(DictionaryParser.parse("woman 女\n").entries);
         assertNull(repository.loadError());
@@ -298,15 +366,37 @@ public class CoreIntegrationTest {
         RecordingListener listener = new RecordingListener();
         KeyboardPanel panel = new KeyboardPanel(application, listener);
         panel.setCandidates("missing", Collections.emptyList());
-        assertFalse(requireDescription(panel, "Expand all 0 suggestions").isEnabled());
-        assertTrue(requireDescription(panel, "Keep typed text missing").performClick());
-        assertEquals(1, listener.rawSelections);
+        assertNull(findDescription(panel, "Expand all 0 suggestions", View.class));
+        assertNull(findDescription(panel, "Keep typed text missing", View.class));
+        assertEquals(0, listener.rawSelections);
         panel.setSensitive(true);
         assertFalse(panel.isExpanded());
         assertNull(findDescription(panel, "Keep typed text missing", View.class));
         assertNotNull(findDescription(panel, "Dictionary disabled in this private field", View.class));
         assertNull(findDescription(panel, "Paste clipboard", View.class));
         assertNull(findDescription(panel, "Expand all 0 suggestions", View.class));
+    }
+
+    @Test public void microphoneIsOptionalAndThreePredictionsShareTheTypingStrip() {
+        KeyboardPanel panel = new KeyboardPanel(application, new RecordingListener());
+        requireDescription(panel, "Keyboard tools");
+        requireDescription(panel, "Voice typing");
+        panel.setCandidates("teh", List.of(Candidate.word("teh", "the", true),
+                Candidate.word("teh", "ten", false), Candidate.word("teh", "tea", false)));
+        layout(panel);
+        assertNull(findDescription(panel, "Keyboard tools", View.class));
+        assertNull(findDescription(panel, "Voice typing", View.class));
+        assertNull(findDescription(panel, "Keep typed text teh", View.class));
+        int first = requireDescription(panel, "the, teh").getWidth();
+        assertTrue(first > panel.getWidth() * .30f);
+        assertEquals(first, requireDescription(panel, "ten, teh").getWidth());
+        assertEquals(first, requireDescription(panel, "tea, teh").getWidth());
+        preferences.shared().edit().putBoolean(ImePreferences.HIDE_MIC_WHILE_TYPING, false).commit();
+        panel.reloadPreferences();
+        requireDescription(panel, "Voice typing");
+        assertNull(findDescription(panel, "Keyboard tools", View.class));
+        panel.setCandidates("", Collections.emptyList());
+        requireDescription(panel, "Keyboard tools");
     }
 
     @Test public void suggestionUpdatesKeepTheKeyboardStillAndRejectPendingChoices() {

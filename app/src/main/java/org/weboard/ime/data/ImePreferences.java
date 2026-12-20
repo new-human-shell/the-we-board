@@ -20,6 +20,7 @@ public final class ImePreferences {
     public static final String ACTIVE_LAYOUT = "active_layout";
     public static final String TOOLBAR_ORDER = "toolbar_order";
     public static final String WE_BOARD = "we_board";
+    public static final String HIDE_MIC_WHILE_TYPING = "hide_mic_typing";
     public static final String THEME = "theme";
     public static final String DEFAULT_THEME = "slate";
     public static final String NUMBER_ROW = "number_row";
@@ -29,7 +30,7 @@ public final class ImePreferences {
     public static final String DOUBLE_SPACE_PERIOD = "double_space_period";
     public static final String KEY_HEIGHT = "key_height";
     public static final String LONG_PRESS_DELAY = "long_press_delay";
-    public static final int DEFAULT_HAPTIC_INTENSITY = 35;
+    public static final int DEFAULT_HAPTIC_INTENSITY = -1;
     public static final int DEFAULT_KEY_HEIGHT = 49;
     public static final int MIN_LONG_PRESS_DELAY = 150;
     public static final int MAX_LONG_PRESS_DELAY = 700;
@@ -92,6 +93,7 @@ public final class ImePreferences {
     public boolean flickSymbols() { return bool("flick_symbols", false); }
     public boolean autoSpace() { return bool("auto_space", false); }
     public boolean voiceTyping() { return bool("voice_typing", true); }
+    public boolean hideMicWhileTyping() { return bool(HIDE_MIC_WHILE_TYPING, true); }
     public boolean clipboardEnabled() { return bool("clipboard_enabled", true); }
     public float fontScale() { return integer("font_size", 100) / 100f; }
     public String fontFamily() { return string("font_family", "sans-serif"); }
@@ -112,7 +114,7 @@ public final class ImePreferences {
     public boolean sound() { return bool("sound", false); }
     public boolean haptics() { return bool(HAPTICS, true); }
     public int hapticIntensity() {
-        return Math.max(0, Math.min(100, integer(HAPTIC_INTENSITY, DEFAULT_HAPTIC_INTENSITY)));
+        return Math.max(DEFAULT_HAPTIC_INTENSITY, Math.min(100, integer(HAPTIC_INTENSITY, DEFAULT_HAPTIC_INTENSITY)));
     }
     public int keyHeight() { return integer(KEY_HEIGHT, DEFAULT_KEY_HEIGHT); }
     public int candidateSize() { return integer("candidate_size", 24); }

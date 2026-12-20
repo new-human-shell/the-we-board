@@ -51,12 +51,14 @@ public class KeyboardRenderingTest {
         panel.setShiftState(1);
         render(panel, "weboard-slate.png", "1", "0", "Q", "A", "Z", "?123", ",", ".", "English");
         int height = panel.getMeasuredHeight();
-        panel.setReading("woman");
         assertTrue(findDescription(panel, "Keyboard tools").performClick());
         render(panel, "weboard-tools.png", "GIF", "Sticker", "Emoji", "Theme", "Text editing", "Resize");
         assertEquals(height, panel.getMeasuredHeight());
         assertTrue(findDescription(panel, "Close keyboard tools").performClick());
-        assertNotNull(findDescription(panel, "Keep typed text woman"));
+        panel.setCandidates("teh", List.of(Candidate.word("teh", "the", true),
+                Candidate.word("teh", "ten", false), Candidate.word("teh", "tea", false)));
+        render(panel, "weboard-predictions.png", "the", "ten", "tea");
+        assertEquals(height, panel.getMeasuredHeight());
         activity.finish();
     }
 

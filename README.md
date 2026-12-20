@@ -4,6 +4,22 @@ An Android keyboard with twelve layouts and an optional dictionary for typing
 characters and phrases by keyword or reading. Open **We Board → Try it** to enable
 the keyboard and choose it in Android. The gear opens settings.
 
+## Setup and updates
+
+Open **Import keyboard settings** on first launch or from Settings. Android can share
+the selected keyboard, some language layouts and system typing preferences. Review
+them alongside the proposed settings. Gboard, Samsung and Apple keep their own
+private switches and typing history separate. You can adjust the switches by hand.
+Use **Export current settings** and **Import a file** to move supported options
+between We Board installations, including the [first iOS keyboard](ios/README.md).
+Export your keyword dictionary separately.
+
+Push to `master` to test and build We Board Preview. The site publisher signs
+successful Android builds and refreshes the existing download. Install Preview
+alongside the original We Board and select it in Android. Later previews update
+that installation, keeping its local data. For a local unsigned preview build,
+run `./gradlew -PpreviewCode=101 :app:assembleRelease`.
+
 ## Typing
 
 Tap the globe to advance through the keyboards. Hold Space or the globe to pick
@@ -35,6 +51,10 @@ and a 150 ms hold. Swipe Space to move the cursor. Hold comma for emoji. Tap
 with two thumbs in order and lift in either order. Change feedback and layout
 in **Preferences**.
 
+Keyboard vibration follows the system by default. A custom strength uses the
+phone’s click primitive where available and a duration in milliseconds elsewhere.
+The system tick can include a release after a hold longer than 200 ms.
+
 Tap the four squares for more tools. Swipe the tools or tap a dot to change
 pages. The pencil edits the toolbar. Move the floating keyboard by its handle
 and tap the handle to dock. Select text before using the writing tools or
@@ -50,12 +70,14 @@ images. These tools depend on the receiving app and installed services.
 ## We Board suggestions
 
 On English (US), open **Settings → We Board → Use We Board suggestions**.
-This replaces ordinary word suggestions with your mappings. Try `nan` for 男,
+This adds mappings alongside ordinary English completions and corrections. Try `nan` for 男,
 `hi` or `nichi` for 日, `munus`, `girl`, or `woman` for 𒊩, or `sar` for 𒊬.
 Tap a suggestion to insert it or open the chevron for every match.
-Space keeps the literal text by default. **Typing & candidates → Space selects
-exact matches** turns on conversion with Space. Tap the reading at the left of
-the strip to keep it as typed. All the sections below are under **We Board**.
+Exact mappings keep their literal spelling on Space by default. **Typing & candidates →
+Space selects exact matches** turns on conversion with Space. A word suggestion adds
+a space. Punctuation replaces that space. After autocorrection, tap Backspace once to
+restore your spelling. **Voice typing → Hide microphone while typing** is on by default.
+The tools button returns when you finish the word. All the sections below are under **We Board**.
 
 ## Suggestion languages
 
@@ -83,7 +105,10 @@ The v2 header also supports language pairs. For example, `ren<TAB>人<TAB>#@piny
 
 The bundled dictionary covers the local Heisig tables with Japanese Rōmaji for 3,030 RTK characters and Mandarin Pinyin for 3,035 RTH and 3,018 RSH characters. It also includes readings for Kangxi radicals and encoded teaching components with attested readings. Cuneiform vocabulary includes the 300 signs from *A Taste of Cun*, their book readings, and additional English sign meanings.
 
-Existing installations with an unedited bundled dictionary receive the new vocabulary automatically. For an edited or replaced dictionary, **Add built-in words** merges it in. [Bundled dictionary](app/src/main/assets/dictionary.txt)
+Existing installations with an unedited bundled dictionary receive the new vocabulary automatically. For an edited or replaced dictionary, **Add built-in words** merges it in. **Uninstall built-in words** removes
+the bundled entries while keeping personal imports and edits. For older dictionaries
+without ownership records, an exact match including notes and languages counts as
+a built-in. Export a copy first if you have identical personal entries. [Bundled dictionary](app/src/main/assets/dictionary.txt)
 
 Dictionary storage and candidate ranking are local. The keyboard bundles fonts for cuneiform, Egyptian, and Paleo-Hebrew suggestions. Each receiving app controls how inserted text renders.
 

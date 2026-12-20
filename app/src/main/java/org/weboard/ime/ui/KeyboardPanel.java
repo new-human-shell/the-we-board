@@ -54,6 +54,7 @@ import java.util.Locale;
 public final class KeyboardPanel extends LinearLayout {
     public interface Listener {
         default void onKeyPress(int sound) { }
+        default void onKeyRelease() { }
         default void onLayout(String id) {}
         default void onTool(String id) {}
         default void onGlide(String trail) {}
@@ -76,7 +77,6 @@ public final class KeyboardPanel extends LinearLayout {
         void onHideKeyboard();
     }
 
-    private static final int READING_WIDTH = 82;
     private static final int TOOL_WIDTH = 42;
     private static final String DIGITS = "1234567890";
     private static final String TOP_SYMBOLS = "%\\|=[]<>{}";
@@ -94,7 +94,6 @@ public final class KeyboardPanel extends LinearLayout {
     private LinearLayout toolbar;
     private LinearLayout suggestionBar;
     private HorizontalScrollView candidateScroll;
-    private TextView keepText;
     private String layout;
     private int chartPage;
     private int toolPage;
@@ -378,15 +377,6 @@ public final class KeyboardPanel extends LinearLayout {
         suggestionBar.setGravity(Gravity.CENTER_VERTICAL);
         bar.addView(suggestionBar, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT,
                 LayoutParams.MATCH_PARENT));
-        keepText = stripLabel(14);
-        keepText.setTextColor(mutedColor);
-        keepText.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        keepText.setBackground(background(dictionary ? functionColor : backgroundColor, 8));
-        clickable(keepText, listener::onRawText);
-        LayoutParams keepParams = new LayoutParams(dp(READING_WIDTH), dp(36));
-        keepParams.setMarginEnd(dp(4));
-        suggestionBar.addView(keepText, keepParams);
-
         candidateScroll = new HorizontalScrollView(getContext());
         candidateScroll.setHorizontalScrollBarEnabled(false);
         candidateScroll.setOverScrollMode(OVER_SCROLL_NEVER);
@@ -441,11 +431,13 @@ public final class KeyboardPanel extends LinearLayout {
                 && !sensitive && !rawMode && inputKind == 0;
         top.setVisibility(preferences.showSuggestions() || toolsVisible || dictionary
                 || layout.startsWith("zh-") || "ja-JP".equals(layout) ? VISIBLE : GONE);
-        microphone.setVisibility(preferences.voiceTyping() && !sensitive && !expanded ? VISIBLE : GONE);
+        boolean typing = composing && !query.isEmpty();
+        toolsKey.setVisibility(typing ? GONE : VISIBLE);
+        microphone.setVisibility(preferences.voiceTyping() && !sensitive && !expanded
+                && (!typing || !preferences.hideMicWhileTyping()) ? VISIBLE : GONE);
         privateLabel.setVisibility(sensitive ? VISIBLE : GONE);
-        keepText.setVisibility(query.isEmpty() ? GONE : VISIBLE);
-        boolean grid = dictionary || layout.startsWith("zh-") || "ja-JP".equals(layout);
-        expandKey.setVisibility(grid || expanded ? VISIBLE : GONE);
+        boolean grid = dictionary && typing || layout.startsWith("zh-") || "ja-JP".equals(layout);
+        expandKey.setVisibility(grid && !candidates.isEmpty() || expanded ? VISIBLE : GONE);
         toolbar.setVisibility(composing || sensitive ? GONE : VISIBLE);
         suggestionBar.setVisibility(composing ? VISIBLE : GONE);
         if (toolsKey.isSelected() != toolsVisible) {
@@ -456,10 +448,6 @@ public final class KeyboardPanel extends LinearLayout {
             toolsKey.setBackground(toolsKeyBackground(toolsVisible));
         }
         if (composing) {
-            if (!query.contentEquals(keepText.getText())) {
-                keepText.setText(query);
-                keepText.setContentDescription("Keep typed text " + query);
-            }
             boolean ready = expanded || (!candidates.isEmpty() && query.equals(displayedQuery));
             expandKey.setEnabled(ready);
             expandKey.setAlpha(ready ? 1f : .35f);
@@ -486,6 +474,7 @@ public final class KeyboardPanel extends LinearLayout {
                 continue;
             }
             Candidate candidate = candidates.get(i);
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, candidate.word ? 16 : preferences.candidateSize());
             if (!candidate.output.contentEquals(label.getText())
                     || !Boolean.valueOf(candidate.protoSinaitic).equals(label.getTag())) {
                 FontHelper.apply(label, candidate);
@@ -499,13 +488,15 @@ public final class KeyboardPanel extends LinearLayout {
         int viewport = candidateScroll.getWidth();
         if (viewport == 0) {
             int topWidth = availableWidth() - surface.getPaddingLeft() - surface.getPaddingRight();
-            viewport = topWidth * 6 / 7 - dp(READING_WIDTH) - dp(4) - dp(TOOL_WIDTH);
+            viewport = topWidth - (toolsKey.getVisibility() == VISIBLE ? dp(42) : 0)
+                    - (microphone.getVisibility() == VISIBLE ? dp(44) : 0)
+                    - (expandKey.getVisibility() == VISIBLE ? dp(TOOL_WIDTH) : 0);
         }
         sizeSuggestions(viewport);
     }
 
     private void sizeSuggestions(int width) {
-        int visible = Math.max(1, Math.min(!dictionary && !query.isEmpty() ? 2 : 3, candidates.size()));
+        int visible = Math.max(1, Math.min(3, candidates.size()));
         int cellWidth = Math.max(dp(52), width / visible);
         for (TextView label : candidateLabels) {
             if (label.getVisibility() == GONE) continue;
@@ -1266,6 +1257,7 @@ public final class KeyboardPanel extends LinearLayout {
                         }
                         return true;
                     case MotionEvent.ACTION_UP:
+                        listener.onKeyRelease();
                         if (pendingTap == view) finishTap();
                         return true;
                     case MotionEvent.ACTION_CANCEL:
@@ -1331,6 +1323,7 @@ public final class KeyboardPanel extends LinearLayout {
                         return true;
                     case MotionEvent.ACTION_UP:
                     case MotionEvent.ACTION_CANCEL:
+                        if (pressed && event.getActionMasked() == MotionEvent.ACTION_UP) listener.onKeyRelease();
                         if (words > 0 && event.getActionMasked() == MotionEvent.ACTION_UP) listener.onDeleteWords(words);
                         view.setContentDescription("Delete");
                         pressed = false;
@@ -1471,7 +1464,7 @@ public final class KeyboardPanel extends LinearLayout {
                                 cancelTap(target);
                             } else if (!inside(target, event, index)) {
                                 cancelTap(target);
-                                if (target.getTag() instanceof String && !sensitive && !rawMode && !dictionary
+                                if (target.getTag() instanceof String && !sensitive && !rawMode
                                         && (KeyRows.autoCaps(layout) || layout.equals("iw-IL"))
                                         && preferences.glideTyping()) {
                                     glideAnchor = target;
@@ -1484,11 +1477,14 @@ public final class KeyboardPanel extends LinearLayout {
                     case MotionEvent.ACTION_POINTER_UP:
                     case MotionEvent.ACTION_UP:
                         if (event.getPointerId(index) != pointer) return true;
+                        if (sound >= 0) listener.onKeyRelease();
                         if (target == glideAnchor) {
                             trace(target, event.getX(index), event.getY(index));
                             endGlide(event.getY(index) > -getHeight() && trail.length() <= 128);
                         } else if (flick != null) {
-                            insertText(flick);
+                            completingPress = true;
+                            try { insertText(flick); }
+                            finally { completingPress = false; }
                             flick = null;
                         } else if (alternateAnchor == target) {
                             updateAlternate(event, downX, index);

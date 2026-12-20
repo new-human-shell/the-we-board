@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.VIBRATE" />
     <queries>
+        <intent>
+            <action android:name="android.settings.KEYBOARD_VIBRATION_SETTINGS" />
+        </intent>
         <package android:name="com.google.ar.lens" />
     </queries>
     <application
