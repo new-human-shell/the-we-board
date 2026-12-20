@@ -1,5 +1,5 @@
 <resources>
-    <color name="weboard_slate_accent">#B8CB9A</color>
-    <color name="weboard_slate_accent_ink">#26352E</color>
-    <color name="weboard_light_accent">#4D603D</color>
+    <color name="weboard_slate_accent">#A8C7FA</color>
+    <color name="weboard_slate_accent_ink">#062E6F</color>
+    <color name="weboard_light_accent">#305CA7</color>
 </resources>

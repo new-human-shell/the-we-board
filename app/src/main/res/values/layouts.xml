@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="layout_en_us" translatable="false">English (US) (QWERTY)</string>
+    <string name="layout_iw_il" translatable="false">עברית (עברית)</string>
+    <string name="layout_el_gr" translatable="false">Ελληνικά (Ελλάδα) (Ελληνική)</string>
+    <string name="layout_ru_ru" translatable="false">Русский (Россия) (Русская)</string>
+    <string name="layout_mul_chart" translatable="false">International Phonetic Alphabet (IPA Chart)</string>
+    <string name="layout_zh_cn" translatable="false">简体中文 (拼音)</string>
+    <string name="layout_ja_jp" translatable="false">日本語 (QWERTY)</string>
+    <string name="layout_ko_kr" translatable="false">한국어 (두벌식)</string>
+    <string name="layout_zh_hk" translatable="false">粵語 (粵拼)</string>
+    <string name="layout_zh_tw" translatable="false">繁體中文 (台灣) (拼音)</string>
+    <string name="layout_mul_qwerty" translatable="false">International Phonetic Alphabet (QWERTY)</string>
+    <string name="layout_te_in" translatable="false">తెలుగు (భారతదేశం)</string>
+</resources>

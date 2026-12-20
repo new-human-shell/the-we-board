@@ -1,0 +1,109 @@
+en-US hello there
+en-US hello how are you
+en-US hello world
+en-US hey how are you
+en-US hi how are you doing
+en-US I am on my way
+en-US I will be there soon
+en-US I can do that
+en-US I love you
+en-US I hope you have a great day
+en-US I'm sorry to hear that
+en-US I'm going to be late
+en-US I'm not sure
+en-US I'm looking forward to it
+en-US thank you so much
+en-US thank you for your help
+en-US thanks for letting me know
+en-US thanks again
+en-US good morning
+en-US good night
+en-US good luck
+en-US great to see you again
+en-US see you soon
+en-US see you tomorrow
+en-US have a good day
+en-US have a nice weekend
+en-US are you free
+en-US what time will you be here
+en-US what are you doing
+en-US where are you
+en-US can you please send me the link
+en-US please let me know
+en-US let's meet up
+en-US let me know when you get home
+en-US call me when you can
+en-US I'll call you back
+en-US I'll be right back
+en-US don't worry about it
+en-US no problem
+en-US you're welcome
+en-US sounds good
+en-US that's great
+en-US do you want to come over
+en-US how much is it
+en-US how was your day
+en-US it's nice to meet you
+en-US it's been a while
+en-US I don't know
+en-US I can't wait
+en-US I'll see you later
+en-US I think it's a good idea
+en-US yes please
+en-US of course
+iw-IL שלום מה שלומך
+iw-IL שלום לך
+iw-IL שלום עולם
+iw-IL מה נשמע
+iw-IL מה קורה
+iw-IL בוקר טוב
+iw-IL ערב טוב
+iw-IL לילה טוב
+iw-IL תודה רבה לך
+iw-IL נתראה מחר
+iw-IL יום טוב
+iw-IL שבת שלום
+iw-IL אני אוהב אותך
+iw-IL אני אוהבת אותך
+iw-IL אין בעיה
+iw-IL אני בדרך הביתה
+el-GR γεια σου
+el-GR γεια σας
+el-GR καλημέρα σας
+el-GR καλησπέρα σας
+el-GR τι κάνεις
+el-GR σε ευχαριστώ πολύ
+el-GR ευχαριστώ πάρα πολύ
+el-GR καλή μέρα
+el-GR καλό βράδυ
+el-GR καλό Σαββατοκύριακο
+el-GR σε αγαπώ
+el-GR θα τα πούμε αύριο
+el-GR είμαι καλά
+ru-RU привет как дела
+ru-RU привет мир
+ru-RU как ты
+ru-RU как у тебя дела
+ru-RU доброе утро
+ru-RU добрый день
+ru-RU добрый вечер
+ru-RU спокойной ночи
+ru-RU спасибо большое
+ru-RU большое спасибо
+ru-RU спасибо за помощь
+ru-RU как тебя зовут
+ru-RU до свидания
+ru-RU до встречи
+ru-RU до завтра
+ru-RU я люблю тебя
+ru-RU я не знаю
+ru-RU хорошо спасибо
+te-IN నమస్కారం ఎలా ఉన్నారు
+te-IN మీరు ఎలా ఉన్నారు
+te-IN నేను బాగున్నాను
+te-IN చాలా ధన్యవాదాలు
+te-IN నా పేరు
+te-IN తెలుగు భాష
+te-IN నాకు తెలుసు
+te-IN మీ పేరు ఏమిటి
+te-IN మళ్ళీ కలుద్దాం

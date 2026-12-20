@@ -3,7 +3,7 @@ package org.weboard.ime;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
-import android.graphics.Typeface;
+import android.text.TextUtils;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
@@ -17,25 +17,62 @@ import android.widget.TextView;
 /** Colors and native view defaults shared by the launcher pages. */
 final class SettingsViews {
     private final Context context;
-    final int background, surface, ink, muted, accent, accentSoft;
+    final int background, surface, ink, muted, accent, accentSoft, icon, checkedThumb, inactive;
     private final int border;
 
     SettingsViews(Context context, boolean dark) {
         this.context = context;
-        background = dark ? 0xff1b1d22 : 0xfff0f1f4;
-        surface = dark ? 0xff24272e : 0xfffafafc;
-        ink = dark ? 0xffeceef4 : 0xff25272d;
-        muted = dark ? 0xffb0b5c2 : 0xff5d626e;
-        accent = context.getColor(dark ? R.color.weboard_slate_accent : R.color.weboard_light_accent);
-        accentSoft = dark ? 0xff344039 : 0xffe2ead8;
-        border = dark ? 0xff3b404b : 0xffdadde5;
+        background = dark ? 0xff2a2a2c : 0xfff3f4f9;
+        surface = dark ? 0xff46454a : 0xffffffff;
+        ink = dark ? 0xffe4e4e6 : 0xff1b1b1e;
+        muted = dark ? 0xffccccce : 0xff4a4950;
+        icon = dark ? 0xff939397 : 0xff626269;
+        accent = dark ? 0xff93b8ff : 0xff305ca7;
+        accentSoft = dark ? 0xff3f4660 : 0xffe1eaff;
+        checkedThumb = dark ? 0xff1c3b7b : 0xffffffff;
+        inactive = dark ? 0xffaaa9ae : 0xff77767b;
+        border = dark ? 0xff79787d : 0xffdadde5;
+    }
+
+    View icon(SettingsIcon.Kind kind, int color) {
+        SettingsIcon view = new SettingsIcon(context, kind, color);
+        if (kind == SettingsIcon.Kind.BACK) {
+            GradientDrawable circle = shape(surface, 20);
+            android.graphics.drawable.InsetDrawable inset =
+                    new android.graphics.drawable.InsetDrawable(circle, dp(4));
+            view.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff), inset, null));
+        } else view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return view;
     }
 
     void section(LinearLayout container, String title) {
-        TextView section = text(title, 13, accent);
-        section.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        section.setPadding(dp(5), dp(17), 0, dp(8));
+        TextView section = text(title, 14, accent);
+        section.setPaddingRelative(dp(8), dp(18), 0, dp(10));
         container.addView(section);
+    }
+
+    // Adjacent preferences share a silhouette, with a narrow gap between touch targets.
+    void group(LinearLayout parent, View... rows) {
+        LinearLayout group = column();
+        int outer = dp(20), inner = dp(4);
+        for (int i = 0; i < rows.length; i++) {
+            View row = rows[i];
+            int top = i == 0 ? outer : inner;
+            int bottom = i == rows.length - 1 ? outer : inner;
+            GradientDrawable shape = shape(surface, 0);
+            shape.setCornerRadii(new float[]{top,top,top,top,bottom,bottom,bottom,bottom});
+            row.setBackground(shape);
+            row.setClipToOutline(true);
+            if (row.isClickable()) row.setForeground(new RippleDrawable(
+                    ColorStateList.valueOf((accent & 0x00ffffff) | 0x22000000), null, shape(Color.WHITE, inner)));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i != 0) params.topMargin = dp(2);
+            group.addView(row, params);
+        }
+        LinearLayout.LayoutParams params = cardParams();
+        params.bottomMargin = dp(4);
+        parent.addView(group, params);
     }
 
     LinearLayout card() {
@@ -45,52 +82,41 @@ final class SettingsViews {
         return card;
     }
 
-    LinearLayout preferenceRow(String title, String detail, String symbol, Runnable action) {
+    LinearLayout preferenceRow(String title, String detail, SettingsIcon.Kind kind, Runnable action) {
         LinearLayout line = row();
         line.setGravity(Gravity.CENTER_VERTICAL);
-        line.setMinimumHeight(dp(64));
-        line.setPadding(symbol == null ? 0 : dp(15), dp(10), symbol == null ? 0 : dp(14), dp(10));
-        if (symbol != null) {
-            TextView icon = text(symbol, 18, accent);
-            icon.setGravity(Gravity.CENTER);
-            icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            icon.setBackground(shape(accentSoft, 12));
-            LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(36), dp(36));
-            iconParams.setMarginEnd(dp(13));
-            line.addView(icon, iconParams);
+        line.setMinimumHeight(dp(72));
+        line.setPaddingRelative(dp(kind == null ? 16 : 20), dp(14), dp(16), dp(14));
+        if (kind != null) {
+            LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dp(24), dp(24));
+            iconParams.setMarginEnd(dp(24));
+            line.addView(icon(kind, icon), iconParams);
         }
         LinearLayout words = column();
-        TextView label = text(title, 16, ink);
-        label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        words.addView(label);
-        TextView description = text(detail, 13, muted);
-        description.setPadding(0, dp(3), dp(6), 0);
-        words.addView(description);
+        words.setPaddingRelative(0, 0, dp(8), 0);
+        words.addView(text(title, 16, ink));
+        if (detail != null && !detail.isEmpty()) {
+            TextView description = text(detail, 14, muted);
+            if (kind == SettingsIcon.Kind.GLOBE) {
+                description.setMaxLines(2);
+                description.setEllipsize(TextUtils.TruncateAt.END);
+            }
+            words.addView(description);
+        }
         line.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView arrow = text("›", 22, muted);
-        arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        line.addView(arrow);
-        line.setContentDescription(title + ", " + detail);
-        line.setFocusable(true);
-        line.setForeground(new RippleDrawable(ColorStateList.valueOf((accent & 0x00ffffff) | 0x20000000),
-                null, shape(Color.WHITE, 12)));
-        line.setOnClickListener(view -> action.run());
+        if (action != null) {
+            line.setFocusable(true);
+            line.setOnClickListener(view -> action.run());
+        }
         return line;
     }
 
-    void divider(LinearLayout container, int inset) {
-        View line = new View(context);
-        line.setBackgroundColor(border);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
-        params.setMarginStart(dp(inset));
-        container.addView(line, params);
-    }
-
-    void addParagraph(LinearLayout container, String value) {
+    TextView addParagraph(LinearLayout container, String value) {
         TextView paragraph = text(value, 14, muted);
         paragraph.setLineSpacing(dp(2), 1f);
         paragraph.setPadding(0, dp(8), 0, dp(7));
         container.addView(paragraph);
+        return paragraph;
     }
 
     Button button(String title, Runnable action) {

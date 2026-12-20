@@ -14,3 +14,17 @@ Run make core-test, make test, make lint and make optimized-apk. Use the
 README benchmarks to distinguish view dispatch, candidate lookup and device
 latency. Check real typing on the optimized APK as well. Keep the installed
 package name and signing certificate across updates. Never commit signing keys.
+
+Keep normal language typing as the default. Put the keyword dictionary, script
+pairs and candidate settings under Settings → We Board. Enable them on English
+(US) with Use We Board suggestions. Preserve personal mappings across updates.
+
+The reference for key and settings geometry is in for-we-board/. The twelve
+layout IDs and order in Layouts follow the Gboard 18.8.4 capture. Keep both
+IPA layouts distinct. Use KeyRows for the visible letters and glide geometry.
+Test the actual packaged word lists on Android. AAPT unwraps .gz assets, so
+the compressed word lists use .gzip. Keep the APK independent of Gboard.
+
+For an authorized release, verify the optimized APK updates the previous
+download, then run ../yhwh/bin/publish-yhwh-apk weboard build/weboard-optimized.apk
+and compare the downloaded bytes. The unlisted download page uses that Worker.

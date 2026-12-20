@@ -64,7 +64,7 @@ public class CompositionTest {
     @Before public void create() throws Exception {
         Context context = RuntimeEnvironment.getApplication();
         preferences = new ImePreferences(context);
-        preferences.shared().edit().clear().commit();
+        preferences.shared().edit().clear().putBoolean(ImePreferences.WE_BOARD, true).commit();
         Field singleton = DictionaryRepository.class.getDeclaredField("instance");
         singleton.setAccessible(true);
         singleton.set(null, null);
@@ -378,6 +378,73 @@ public class CompositionTest {
         ime.onStartInput(ime.info, false);
         type("sky"); ime.onSpace();
         assertEquals("𒀭", text());
+    }
+
+    @Test public void ordinaryKeyboardCorrectsRevertsAndPredictsWithPackagedWords() throws Exception {
+        preferences.shared().edit().putBoolean(ImePreferences.WE_BOARD, false).commit();
+        type("teh");
+        assertEquals("the", candidates().get(0).output);
+        ime.onSpace();
+        assertEquals("the ", text());
+        ime.onBackspace();
+        assertEquals("teh", text());
+        ime.onRawText();
+        type(" thank");
+        drain();
+        ime.onSpace();
+        Candidate next = candidates().stream().filter(c -> c.output.equals("you")).findFirst().orElseThrow();
+        ime.onCandidate(next);
+        assertEquals("teh thank you ", text());
+    }
+
+    @Test public void keyboardsCommitConvertedSpansAndKeepTheTwoIpaLayoutsSeparate() throws Exception {
+        preferences.shared().edit().putBoolean(ImePreferences.WE_BOARD, false).commit();
+        ime.onLayout("zh-CN");
+        type("zhongguo");
+        ime.onSpace();
+        drain();
+        assertEquals("中国", text());
+        ime.onLayout("zh-TW");
+        type("zhongguo");
+        ime.onSpace();
+        drain();
+        ime.onLayout("zh-HK");
+        type("neihou");
+        ime.onSpace();
+        drain();
+        assertEquals("中国中國你好", text());
+        ime.onLayout("ja-JP");
+        type("nihongo");
+        assertTrue(text().endsWith("にほんご"));
+        ime.onCandidate(candidates().get(0));
+        assertTrue(text().endsWith("日本語"));
+        ime.onLayout("ko-KR");
+        type("ㅎㅏㄴ");
+        assertTrue(text().endsWith("한"));
+        ime.onBackspace();
+        assertTrue(text().endsWith("하"));
+        ime.onLayout("te-IN");
+        type("తఎలఉగఉ");
+        assertTrue(text().endsWith("తెలుగు"));
+        ime.onLayout("mul-chart");
+        type("ɡ");
+        ime.onLayout("mul-qwerty");
+        type("ə");
+        assertEquals("中国中國你好日本語하తెలుగుɡə", text());
+    }
+
+    @Test public void ordinaryAndPrivateGlidesNeverShareAnEditor() throws Exception {
+        preferences.shared().edit().putBoolean(ImePreferences.WE_BOARD, false).commit();
+        ime.onGlide("hello");
+        drain();
+        assertEquals("hello", text());
+        ime.onGlide("world");
+        ime.info.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD;
+        ime.onStartInput(ime.info, false);
+        ime.onGlide("never");
+        drain();
+        assertEquals("hello ", text());
+        assertTrue(candidates().isEmpty());
     }
 
     private void enableSpaceConversion() {

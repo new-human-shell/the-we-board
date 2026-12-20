@@ -35,6 +35,10 @@ import android.widget.TextView;
 import org.weboard.core.Candidate;
 import org.weboard.ime.R;
 import org.weboard.ime.data.ImePreferences;
+import org.weboard.ime.data.KeyRows;
+import org.weboard.ime.data.Layouts;
+import org.weboard.ime.data.Toolbar;
+import org.weboard.ime.data.Emoji;
 import org.weboard.ime.ui.KeyboardIcon.Kind;
 
 import java.util.ArrayList;
@@ -50,6 +54,10 @@ import java.util.Locale;
 public final class KeyboardPanel extends LinearLayout {
     public interface Listener {
         default void onKeyPress(int sound) { }
+        default void onLayout(String id) {}
+        default void onTool(String id) {}
+        default void onGlide(String trail) {}
+        default void onDeleteWords(int count) {}
         void onText(String text);
         void onBackspace();
         void onSpace();
@@ -71,20 +79,9 @@ public final class KeyboardPanel extends LinearLayout {
     private static final int READING_WIDTH = 82;
     private static final int TOOL_WIDTH = 42;
     private static final String DIGITS = "1234567890";
-    private static final String TOP_ROW = "qwertyuiop";
-    private static final String HOME_ROW = "asdfghjkl";
-    private static final String LOWER_ROW = "zxcvbnm";
     private static final String TOP_SYMBOLS = "%\\|=[]<>{}";
     private static final String HOME_SYMBOLS = "@#$_&-+()";
     private static final String LOWER_SYMBOLS = "*\"':;!?";
-    private static final String[][] EMOJI = {
-            {"😀", "😃", "😄", "😁", "😆", "😅", "😂", "🤣", "😊", "🥰", "😍", "😘", "😎", "🤓", "🤔", "🙃", "😭", "🥲", "😤", "🤯", "😴", "🤗", "🫠", "🥳"},
-            {"👍", "👎", "👋", "✋", "🤚", "🖖", "👌", "✌️", "🤞", "🤟", "🤘", "👏", "🙌", "🫶", "🤝", "🙏", "💪", "👀", "🧠", "👣", "🫵", "☝️", "👈", "👉"},
-            {"🌍", "🌙", "⭐", "☀️", "🌈", "🔥", "💧", "🌱", "🌳", "🌸", "🍄", "🐈", "🐕", "🦊", "🐸", "🐦", "🍎", "🍕", "☕", "🎉", "🎵", "📚", "✍️", "💻"},
-            {"❤️", "🖤", "💙", "💚", "💛", "💜", "🤍", "💔", "✨", "💯", "✅", "❌", "⚠️", "❓", "❗", "♾️", "↔️", "⬆️", "⬇️", "➡️", "⬅️", "☯️", "⚛️", "🏳️‍🌈"}
-    };
-    private static final String[] EMOJI_CATEGORIES = {"Faces", "Hands", "Things", "Symbols"};
-
     private final Listener listener;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<KeyTextView> letterKeys = new ArrayList<>();
@@ -98,12 +95,18 @@ public final class KeyboardPanel extends LinearLayout {
     private LinearLayout suggestionBar;
     private HorizontalScrollView candidateScroll;
     private TextView keepText;
-    private TextView modeKey;
+    private String layout;
+    private int chartPage;
+    private int toolPage;
+    private String toolPanel = "";
+    private KeyboardIcon microphone;
+    private TextView privateLabel;
+    private boolean dictionary;
+    private LinearLayout top;
     private TextView spaceKey;
     private KeyboardIcon toolsKey;
     private KeyboardIcon expandKey;
-    private KeyboardIcon pasteKey;
-    private KeyboardIcon emojiKey;
+
     private FrameLayout body;
     private LinearLayout keys;
     private KeyboardIcon shiftKey;
@@ -159,13 +162,15 @@ public final class KeyboardPanel extends LinearLayout {
         closePopup();
         cancelTouches();
         preferences = new ImePreferences(getContext());
+        layout = preferences.activeLayout();
+        dictionary = preferences.weBoardEnabled() && "en-US".equals(layout);
         dark = preferences.usesDarkTheme(getResources().getConfiguration());
         boolean slate = ImePreferences.DEFAULT_THEME.equals(preferences.theme());
         backgroundColor = panelBackground(dark, slate);
-        keyColor = slate ? 0xff2c3b40 : dark ? 0xff373a41 : 0xfffafafc;
-        functionColor = slate ? 0xff3c5055 : dark ? 0xff494d57 : 0xffd1d4dc;
-        foregroundColor = slate ? 0xffedf7f5 : dark ? 0xffedf0f5 : 0xff24262d;
-        mutedColor = slate ? 0xffb4cbc7 : dark ? 0xffc0c4cf : 0xff545965;
+        keyColor = slate ? 0xff38393a : dark ? 0xff373a41 : 0xfffafafc;
+        functionColor = slate ? 0xff444746 : dark ? 0xff494d57 : 0xffd1d4dc;
+        foregroundColor = slate ? 0xffe3e3e3 : dark ? 0xffedf0f5 : 0xff24262d;
+        mutedColor = slate ? 0xffc4c7c5 : dark ? 0xffc0c4cf : 0xff545965;
         accentColor = slate ? getContext().getColor(R.color.weboard_slate_accent)
                 : dark ? 0xffaebfe5 : 0xffc7d5f4;
         accentForeground = slate ? getContext().getColor(R.color.weboard_slate_accent_ink) : 0xff24365c;
@@ -193,10 +198,8 @@ public final class KeyboardPanel extends LinearLayout {
         wrapper.addView(surface, weighted(narrow ? .85f : 1f));
         if ("left".equals(oneHanded)) wrapper.addView(oneHandRail(), weighted(.15f));
         addView(wrapper, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        surface.addView(buildTop(), new LayoutParams(LayoutParams.MATCH_PARENT, dp(51)));
-        View divider = new View(getContext());
-        divider.setBackgroundColor(dividerColor);
-        surface.addView(divider, new LayoutParams(LayoutParams.MATCH_PARENT, dp(1)));
+        top = buildTop();
+        surface.addView(top, new LayoutParams(LayoutParams.MATCH_PARENT, dp(47)));
         body = new FrameLayout(getContext());
         surface.addView(body, new LayoutParams(LayoutParams.MATCH_PARENT, bodyHeight()));
         refreshTop();
@@ -205,7 +208,7 @@ public final class KeyboardPanel extends LinearLayout {
     }
 
     public static int panelBackground(boolean dark, boolean slate) {
-        return slate ? 0xff182429 : dark ? 0xff23252a : 0xffe5e7eb;
+        return slate ? 0xff1f1f1f : dark ? 0xff23252a : 0xffe5e7eb;
     }
 
     public void setReading(String reading) {
@@ -227,7 +230,7 @@ public final class KeyboardPanel extends LinearLayout {
         this.candidates = candidates == null ? Collections.emptyList()
                 : candidates;
         boolean wasExpanded = expanded;
-        if (this.candidates.isEmpty() || next.isEmpty() || sensitive) expanded = false;
+        if (this.candidates.isEmpty() || sensitive) expanded = false;
         refreshTop();
         bindSuggestions();
         if (expanded) showExpanded();
@@ -240,7 +243,7 @@ public final class KeyboardPanel extends LinearLayout {
         if ((shiftState == 0) != (next == 0)) {
             for (KeyTextView key : letterKeys) {
                 String letter = (String) key.getTag();
-                key.setKeyLabel(next == 0 ? letter : letter.toUpperCase(Locale.ROOT));
+                key.setKeyLabel(next == 0 ? letter : KeyRows.shift(layout, letter));
             }
         }
         shiftState = next;
@@ -332,6 +335,7 @@ public final class KeyboardPanel extends LinearLayout {
     public void resetTransientPanels() {
         cancelTouches();
         closePopup();
+        toolPanel = "";
         boolean rebuild = expanded || toolsVisible || emojiVisible || symbolsPage != 0;
         expanded = false;
         toolsVisible = false;
@@ -347,27 +351,28 @@ public final class KeyboardPanel extends LinearLayout {
         LinearLayout topBar = new LinearLayout(getContext());
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         toolsKey = icon(Kind.TOOLS, "Keyboard tools", this::toggleTools);
-        toolsKey.setInk(accentColor);
+        toolsKey.setInk(foregroundColor);
         toolsKey.setBackground(toolsKeyBackground(false));
-        topBar.addView(toolsKey, new LayoutParams(0, LayoutParams.MATCH_PARENT, 1));
+        topBar.addView(toolsKey, new LayoutParams(dp(42), LayoutParams.MATCH_PARENT));
         FrameLayout bar = new FrameLayout(getContext());
-        topBar.addView(bar, new LayoutParams(0, LayoutParams.MATCH_PARENT, 6));
+        topBar.addView(bar, new LayoutParams(0, LayoutParams.MATCH_PARENT, 1));
+        microphone = icon(Kind.MIC, "Voice typing", () -> listener.onTool("voice"));
+        microphone.setBackground(new InsetDrawable(background(keyColor, 24), dp(5), dp(6), dp(5), dp(6)));
+        topBar.addView(microphone, new LayoutParams(dp(44), LayoutParams.MATCH_PARENT));
+        privateLabel = stripLabel(14);
+        privateLabel.setText(R.string.private_field);
+        privateLabel.setContentDescription("Dictionary disabled in this private field");
+        bar.addView(privateLabel, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT,
+                LayoutParams.MATCH_PARENT));
         toolbar = new LinearLayout(getContext());
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        toolbar.setPadding(dp(7), 0, dp(5), 0);
         bar.addView(toolbar, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT,
                 LayoutParams.MATCH_PARENT));
-        modeKey = function("Convert", "Dictionary mode. Tap for direct typing", listener::onModeToggle);
-        LayoutParams modeParams = new LayoutParams(0, dp(32), 2);
-        modeParams.setMargins(dp(3), 0, dp(3), 0);
-        toolbar.addView(modeKey, modeParams);
-        pasteKey = icon(Kind.PASTE, "Paste clipboard", this::paste);
-        toolbar.addView(pasteKey, new LayoutParams(0, dp(44), 1));
-        toolbar.addView(icon(Kind.SETTINGS, "Keyboard settings", listener::onSettings),
-                new LayoutParams(0, dp(44), 1));
-        emojiKey = icon(Kind.EMOJI, "Emoji", this::toggleEmoji);
-        toolbar.addView(emojiKey, new LayoutParams(0, dp(44), 1));
-        toolbar.addView(icon(Kind.HIDE, "Hide keyboard", listener::onHideKeyboard),
-                new LayoutParams(0, dp(44), 1));
+        for (String id : preferences.toolbarOrder().subList(0, Toolbar.VISIBLE)) {
+            KeyboardIcon key = icon(toolIcon(id), Toolbar.label(id), () -> runTool(id));
+            toolbar.addView(key, new LayoutParams(0, dp(44), 1));
+        }
 
         suggestionBar = new LinearLayout(getContext());
         suggestionBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -376,7 +381,7 @@ public final class KeyboardPanel extends LinearLayout {
         keepText = stripLabel(14);
         keepText.setTextColor(mutedColor);
         keepText.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        keepText.setBackground(background(functionColor, 8));
+        keepText.setBackground(background(dictionary ? functionColor : backgroundColor, 8));
         clickable(keepText, listener::onRawText);
         LayoutParams keepParams = new LayoutParams(dp(READING_WIDTH), dp(36));
         keepParams.setMarginEnd(dp(4));
@@ -389,7 +394,7 @@ public final class KeyboardPanel extends LinearLayout {
         row.setGravity(Gravity.CENTER_VERTICAL);
         for (int i = 0; i < candidateLabels.length; i++) {
             final int position = i;
-            TextView label = stripLabel(preferences.candidateSize());
+            TextView label = stripLabel(dictionary || !KeyRows.autoCaps(layout) ? preferences.candidateSize() : 16);
             clickable(label, () -> {
                 Candidate candidate = displayedCandidate(position);
                 if (candidate != null) listener.onCandidate(candidate);
@@ -432,13 +437,21 @@ public final class KeyboardPanel extends LinearLayout {
 
     private void refreshTop() {
         if (toolbar == null) return;
-        boolean composing = !toolsVisible && !query.isEmpty() && !sensitive && !rawMode && inputKind == 0;
-        toolbar.setVisibility(composing ? GONE : VISIBLE);
+        boolean composing = !toolsVisible && (!query.isEmpty() || !candidates.isEmpty())
+                && !sensitive && !rawMode && inputKind == 0;
+        top.setVisibility(preferences.showSuggestions() || toolsVisible || dictionary
+                || layout.startsWith("zh-") || "ja-JP".equals(layout) ? VISIBLE : GONE);
+        microphone.setVisibility(preferences.voiceTyping() && !sensitive && !expanded ? VISIBLE : GONE);
+        privateLabel.setVisibility(sensitive ? VISIBLE : GONE);
+        keepText.setVisibility(query.isEmpty() ? GONE : VISIBLE);
+        boolean grid = dictionary || layout.startsWith("zh-") || "ja-JP".equals(layout);
+        expandKey.setVisibility(grid || expanded ? VISIBLE : GONE);
+        toolbar.setVisibility(composing || sensitive ? GONE : VISIBLE);
         suggestionBar.setVisibility(composing ? VISIBLE : GONE);
         if (toolsKey.isSelected() != toolsVisible) {
             toolsKey.setSelected(toolsVisible);
             toolsKey.setExpanded(toolsVisible);
-            toolsKey.setInk(toolsVisible ? accentForeground : accentColor);
+            toolsKey.setInk(toolsVisible ? accentColor : foregroundColor);
             toolsKey.setContentDescription(toolsVisible ? "Close keyboard tools" : "Keyboard tools");
             toolsKey.setBackground(toolsKeyBackground(toolsVisible));
         }
@@ -453,20 +466,12 @@ public final class KeyboardPanel extends LinearLayout {
             expandKey.setExpanded(expanded);
             expandKey.setContentDescription(expanded ? "Collapse suggestions"
                     : "Expand all " + candidates.size() + " suggestions");
-        } else {
-            String mode = sensitive ? "Private field" : rawMode ? "ABC" : "Convert";
-            if (!mode.contentEquals(modeKey.getText())) modeKey.setText(mode);
-            modeKey.setEnabled(!sensitive && inputKind == 0);
-            modeKey.setVisibility(sensitive || inputKind == 0 ? VISIBLE : INVISIBLE);
-            modeKey.setContentDescription(sensitive ? "Dictionary disabled in this private field"
-                    : rawMode ? "Direct typing. Tap for dictionary mode" : "Dictionary mode. Tap for direct typing");
-            emojiKey.setVisibility(!sensitive && inputKind == 0 ? VISIBLE : INVISIBLE);
-            pasteKey.setVisibility(sensitive ? INVISIBLE : VISIBLE);
         }
     }
 
     private InsetDrawable toolsKeyBackground(boolean active) {
-        return new InsetDrawable(background(active ? accentColor : keyColor, 8), dp(4), dp(7), dp(4), dp(7));
+        return new InsetDrawable(background(active ? accentForeground : backgroundColor, 24),
+                dp(4), dp(6), dp(4), dp(6));
     }
 
     private void bindSuggestions() {
@@ -500,7 +505,7 @@ public final class KeyboardPanel extends LinearLayout {
     }
 
     private void sizeSuggestions(int width) {
-        int visible = Math.max(1, Math.min(3, candidates.size()));
+        int visible = Math.max(1, Math.min(!dictionary && !query.isEmpty() ? 2 : 3, candidates.size()));
         int cellWidth = Math.max(dp(52), width / visible);
         for (TextView label : candidateLabels) {
             if (label.getVisibility() == GONE) continue;
@@ -522,7 +527,32 @@ public final class KeyboardPanel extends LinearLayout {
                 : "Keyboard shown");
     }
 
+    private float pageX;
+
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if (toolsVisible && toolPanel.isEmpty() && !sensitive) {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) pageX = event.getX();
+            if (event.getActionMasked() == MotionEvent.ACTION_UP && Math.abs(event.getX() - pageX) > dp(45)) {
+                event.setAction(MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(event);
+                event.setAction(MotionEvent.ACTION_UP);
+                int last = (preferences.toolbarOrder().size() - Toolbar.VISIBLE - 1) / 6;
+                toolPage = Math.max(0, Math.min(last, toolPage + (event.getX() < pageX ? 1 : -1)));
+                refreshBody();
+                return true;
+            }
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
     private void toggleTools() {
+        if (toolsVisible && !toolPanel.isEmpty()) {
+            toolPanel = "";
+            refreshBody();
+            return;
+        }
+        toolPage = 0;
+        toolPanel = "";
         toolsVisible = !toolsVisible;
         expanded = false;
         emojiVisible = false;
@@ -557,7 +587,7 @@ public final class KeyboardPanel extends LinearLayout {
         if (emojiVisible) { showEmoji(); return; }
         keys = new LinearLayout(getContext());
         keys.setOrientation(VERTICAL);
-        keys.setPadding(0, dp(3), 0, 0);
+        keys.setPadding(0, dp(3.4f), 0, 0);
         if (inputKind != 0) buildNumbers();
         else if (symbolsPage != 0) buildSymbols();
         else buildAlphabet();
@@ -566,28 +596,77 @@ public final class KeyboardPanel extends LinearLayout {
         refreshShiftKey();
     }
 
+    private boolean numberRow() {
+        return sensitive ? preferences.passwordNumberRow() : preferences.numberRow();
+    }
+
     private void buildAlphabet() {
-        boolean hasNumberRow = preferences.numberRow();
-        if (hasNumberRow) digitRow(keys, .94f);
-        alphabetRow(TOP_ROW, hasNumberRow ? TOP_SYMBOLS : DIGITS, false);
-        alphabetRow(HOME_ROW, HOME_SYMBOLS, true);
-        LinearLayout bottom = row(keys);
-        shiftKey = icon(Kind.SHIFT, "Shift", () -> listener.onShift(false));
-        shiftKey.setBackground(keyBackground(functionColor, 7));
-        bindTouch(shiftKey, () -> listener.onShift(true), AudioManager.FX_KEYPRESS_STANDARD, false);
-        addKey(bottom, shiftKey, 1.5f);
-        for (int i = 0; i < LOWER_ROW.length(); i++) {
-            addKey(bottom, letter(LOWER_ROW.charAt(i), LOWER_SYMBOLS.charAt(i)), 1);
+        String id = sensitive ? "en-US" : layout;
+        String[] rows = KeyRows.rows(id);
+        boolean chart = id.equals("mul-chart");
+        boolean ipa = id.startsWith("mul-");
+        boolean number = numberRow() && rows.length == 3;
+        if (number) digitRow(keys, .94f);
+        if (chart && chartPage != 0) {
+            String[] page = switch (chartPage) {
+                case 1 -> new String[]{"i y ɨ ʉ ɯ u", "ɪ ʏ ɪ̈ ʊ̈ ɯ̽ ʊ", "e ø ɘ ɵ ə ɤ o", "ɛ œ ɜ ɞ ɐ ʌ ɔ", "æ a ɶ ä ɒ̈ ɑ ɒ"};
+                case 2 -> new String[]{"ɓ̥ ɓ ɗ̥ ɗ ᶑ̥ ᶑ ʄ̊ ʄ ɠ̊ ɠ ʛ̥ ʛ", "pʼ tʼ tsʼ t̠ʃʼ ʈʂʼ ʈʼ ɬʼ tɬʼ cʼ kʼ qʼ ʡʼ",
+                    "ɸʼ fʼ θʼ sʼ ʃʼ ʂʼ ɕʼ cʎ̝̊ʼ xʼ kʟ̝̊ʼ χʼ", "ʘ ʘ̬ ǀ ǀ̬ ǀ̃ ǃ ǃ̬ ǃ˞ ǂ ǂ̬ ˀ ̃ˀ", "ʘ̃ ǁ ǁ̬ ǁ̃ ǃ̃ ǃ̃˞ ǃ̬˞ ǂ̃ ̥ ʼ"};
+                default -> new String[]{"ˈ ˌ ː ˑ ̆ . | ‖ ‿ ͡", "̥ ̬ ʰ ̹ ̜ ̟ ̠ ̈ ̽ ̩ ̯", "˞ ̤ ̰ ̼ ʷ ʲ ˠ ˤ ̴ ̝ ̞", "̘ ̙ ̪ ̺ ̻ ̃ ⁿ ˡ ̚", "˥ ˦ ˧ ˨ ˩ ↗ ↘ ꜛ ꜜ"};
+            };
+            for (int i = 0; i < page.length; i++) {
+                LinearLayout line = row(keys);
+                if (i == page.length - 1) chartSwitch(line);
+                for (String value : page[i].split(" ")) {
+                    String label = Character.getType(value.charAt(0)) == Character.NON_SPACING_MARK ? "◌" + value : value;
+                    addKey(line, insertion(label, value, ""), 1);
+                }
+                if (i == page.length - 1) addKey(line, backspace(), 1.5f);
+            }
+        } else {
+            int width = Math.max(rows[0].length(), rows[1].length());
+            String[] symbols = {number ? TOP_SYMBOLS : DIGITS, HOME_SYMBOLS, LOWER_SYMBOLS};
+            for (int i = 0; i < rows.length; i++) {
+                String letters = rows[i];
+                LinearLayout line = row(keys);
+                boolean bottom = i == rows.length - 1;
+                boolean shift = bottom && !id.equals("iw-IL") && !id.equals("te-IN");
+                float gap = (width - letters.length()) / 2f;
+                if (shift) {
+                    if (chart) chartSwitch(line);
+                    else {
+                        shiftKey = icon(Kind.SHIFT, "Shift", () -> listener.onShift(false));
+                        shiftKey.setBackground(keyBackground(functionColor, 6));
+                        bindTouch(shiftKey, () -> listener.onShift(true), AudioManager.FX_KEYPRESS_STANDARD, false);
+                        addKey(line, shiftKey, Math.max(1, gap));
+                    }
+                } else if (!bottom && gap > 0) line.addView(new View(getContext()), new LayoutParams(0, 1, gap));
+                String hints = rows.length != 3 || ipa ? "" : symbols[i];
+                for (int col = 0; col < letters.length(); col++) {
+                    char value = letters.charAt(col);
+                    String shortcut = col < hints.length() ? hints.substring(col, col + 1) : "";
+                    addKey(line, letter(value, shortcut), 1);
+                }
+                if (bottom) addKey(line, backspace(), shift ? Math.max(1, gap) : 1.3f);
+                else if (gap > 0) line.addView(new View(getContext()), new LayoutParams(0, 1, gap));
+            }
         }
-        addKey(bottom, backspace(), 1.5f);
         buildActionRow(true);
     }
 
+    private void chartSwitch(LinearLayout line) {
+        String[] next = {"i ə", "ɓ ǀ", "ˈ ː", "p b"};
+        addKey(line, function(next[chartPage], "Next IPA chart", () -> {
+            chartPage = (chartPage + 1) % next.length;
+            refreshBody();
+        }), 1.5f);
+    }
+
     private void buildSymbols() {
-        if (preferences.numberRow() && symbolsPage == 2) digitRow(keys, .94f);
+        if (numberRow() && symbolsPage == 2) digitRow(keys, .94f);
         if (symbolsPage == 1) {
-            digitRow(keys, preferences.numberRow() ? .94f : 1);
-            if (preferences.numberRow()) {
+            digitRow(keys, numberRow() ? .94f : 1);
+            if (numberRow()) {
                 stringRow(keys, new String[]{"~", "€", "£", "¥", "¢", "°", "±", "×", "÷", "="});
             }
             stringRow(keys, new String[]{"@", "#", "$", "_", "&", "-", "+", "(", ")", "/"});
@@ -613,11 +692,22 @@ public final class KeyboardPanel extends LinearLayout {
             symbolsPage = alphabet ? 1 : 0;
             refreshBody();
         }), 1.5f);
-        addKey(actions, alphabet && !sensitive ? emojiComma()
-                : insertion(",", ",", alphabet ? "; : ' \"" : ""), 1);
-        addKey(actions, globe(), 1);
-        addKey(actions, space(), 4);
-        addKey(actions, insertion(".", ".", alphabet ? "… ! ? @ # ; : ' \"" : "…"), 1);
+        float spaceWidth = 4;
+        boolean chinese = layout.startsWith("zh-") && alphabet && !sensitive;
+        boolean japanese = layout.equals("ja-JP") && alphabet && !sensitive;
+        if (preferences.commaKey()) {
+            String comma = chinese ? "，" : japanese ? "、" : ",";
+            addKey(actions, alphabet && !sensitive ? emojiComma(comma) : insertion(",", ",", ""), 1);
+        } else spaceWidth++;
+        if (preferences.languageSwitchKey()) addKey(actions, globe(), 1);
+        else if (preferences.emojiKey() && !sensitive) addKey(actions, iconKey(Kind.EMOJI, "Emoji", this::toggleEmoji), 1);
+        else spaceWidth++;
+        if (!preferences.periodKey()) spaceWidth++;
+        addKey(actions, space(), spaceWidth);
+        if (preferences.periodKey()) {
+            String period = chinese || japanese ? "。" : ".";
+            addKey(actions, insertion(period, period, alphabet ? "… ! ? @ # ; : ' \"" : "…"), 1);
+        }
         addKey(actions, enter(), 1.5f);
     }
 
@@ -758,38 +848,190 @@ public final class KeyboardPanel extends LinearLayout {
         }
     }
 
+    private void chooseLayout() {
+        toolsVisible = true;
+        toolPanel = "languages";
+        expanded = emojiVisible = false;
+        refreshTop();
+        refreshBody();
+    }
+
+    private Kind toolIcon(String id) {
+        return switch (id) {
+            case "jarvis" -> Kind.WRITE;
+            case "translate" -> Kind.TRANSLATE;
+            case "clipboard" -> Kind.PASTE;
+            case "settings" -> Kind.SETTINGS;
+            case "undo" -> Kind.UNDO;
+            case "smiley" -> Kind.EMOJI;
+            case "theme_setting" -> Kind.THEME;
+            case "textediting" -> Kind.EDIT;
+            case "gif_search" -> Kind.GIF;
+            case "sticker" -> Kind.STICKER;
+            case "keyboard_resize", "floating_keyboard" -> Kind.RESIZE;
+            case "language_switcher" -> Kind.GLOBE;
+            case "one_handed" -> Kind.HAND;
+            case "share" -> Kind.SHARE;
+            case "ocr" -> Kind.SCAN;
+            default -> Kind.SIGN;
+        };
+    }
+
+    private void runTool(String id) {
+        if (sensitive) return;
+        switch (id) {
+            case "settings" -> listener.onSettings();
+            case "theme_setting" -> listener.onThemeSettings();
+            case "smiley" -> toggleEmoji();
+            case "one_handed" -> {
+                resetTransientPanels();
+                preferences.shared().edit().putString("one_handed", "off".equals(preferences.oneHanded()) ? "right" : "off").apply();
+            }
+            case "language_switcher" -> chooseLayout();
+            case "textediting", "jarvis", "clipboard" -> {
+                toolPanel = id;
+                toolsVisible = true;
+                emojiVisible = expanded = false;
+                refreshTop();
+                refreshBody();
+            }
+            default -> {
+                resetTransientPanels();
+                listener.onTool(id);
+            }
+        }
+    }
+
     private void showTools() {
         LinearLayout panel = new LinearLayout(getContext());
         panel.setOrientation(VERTICAL);
-        panel.setPadding(dp(8), dp(6), dp(8), dp(4));
-        if (!sensitive) {
-            LinearLayout shortcuts = row(panel);
-            if (inputKind == 0) addTool(shortcuts, Kind.EMOJI, "Emoji", false, this::toggleEmoji);
-            addTool(shortcuts, Kind.PASTE, "Paste", false, this::paste);
-            addTool(shortcuts, Kind.PRIVATE, "Incognito", preferences.incognito(), listener::onToggleIncognito);
-        }
-        LinearLayout settings = row(panel);
-        addTool(settings, Kind.THEME, "Theme & layout", false, listener::onThemeSettings);
-        addTool(settings, Kind.SETTINGS, "Settings", false, listener::onSettings);
-        addTool(settings, Kind.HIDE, "Hide keyboard", false, listener::onHideKeyboard);
+        panel.setPadding(dp(20), dp(14), dp(20), 0);
         body.addView(panel, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        if ("languages".equals(toolPanel)) {
+            ScrollView scroll = new ScrollView(getContext());
+            LinearLayout list = new LinearLayout(getContext());
+            list.setOrientation(VERTICAL);
+            for (String id : preferences.enabledLayouts()) {
+                TextView item = text(Layouts.name(id), 15, layout.equals(id) ? accentColor : foregroundColor);
+                item.setBackground(background(layout.equals(id) ? functionColor : backgroundColor, 22));
+                clickable(item, () -> { resetTransientPanels(); listener.onLayout(id); });
+                list.addView(item, new LayoutParams(LayoutParams.MATCH_PARENT, dp(44)));
+            }
+            scroll.addView(list);
+            panel.addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
+            LinearLayout footer = row(panel, .28f);
+            addKey(footer, function("System keyboards", "Choose system keyboard", listener::onSwitchIme), 1);
+            addKey(footer, function("Languages", "Manage languages", () -> listener.onTool("languages")), 1);
+            return;
+        }
+        if (sensitive) {
+            LinearLayout line = row(panel);
+            addKey(line, function("Settings", "Keyboard settings", listener::onSettings), 1);
+            addKey(line, function("Languages", "Languages", this::chooseLayout), 1);
+            return;
+        }
+        switch (toolPanel) {
+            case "textediting" -> {
+                actions(panel, "Select all", "↑", "Copy");
+                actions(panel, "←", "Select", "→");
+                actions(panel, "Cut", "↓", "Paste");
+                actions(panel, "Home", "Undo", "Redo", "End");
+                return;
+            }
+            case "jarvis" -> {
+                panel.addView(text("Change selected text", 17, foregroundColor), new LayoutParams(-1, dp(42)));
+                actions(panel, "UPPERCASE", "lowercase");
+                actions(panel, "Title case", "Sentence case");
+                actions(panel, "Trim spaces", "Undo");
+                return;
+            }
+            case "clipboard" -> {
+                if (preferences.clipboardEnabled()) {
+                    panel.addView(text("Clipboard", 18, foregroundColor), new LayoutParams(-1, dp(42)));
+                    actions(panel, "Paste", "Pin current clip");
+                    String pin = preferences.string("pinned_clip", "");
+                    if (!pin.isEmpty()) {
+                        TextView item = text(pin, 16, foregroundColor);
+                        item.setMaxLines(2);
+                        item.setEllipsize(TextUtils.TruncateAt.END);
+                        clickable(item, () -> { resetTransientPanels(); listener.onTool("Paste pinned"); });
+                        LinearLayout line = row(panel);
+                        addKey(line, item, 2);
+                        addKey(line, function("Unpin", "Unpin", () ->
+                                preferences.shared().edit().remove("pinned_clip").apply()), 1);
+                    }
+                } else actions(panel, "Enable clipboard");
+                return;
+            }
+        }
+        List<String> order = preferences.toolbarOrder();
+        int pages = (order.size() - Toolbar.VISIBLE + 5) / 6;
+        int index = Toolbar.VISIBLE + toolPage * 6;
+        for (int r = 0; r < 3; r++) {
+            LinearLayout line = row(panel);
+            for (int col = 0; col < 2; col++, index++) {
+                if (index >= order.size()) {
+                    addKey(line, new View(getContext()), 1);
+                    continue;
+                }
+                String id = order.get(index);
+                String label = Toolbar.label(id);
+                LinearLayout tile = new LinearLayout(getContext());
+                tile.setGravity(Gravity.CENTER_VERTICAL);
+                tile.setPadding(dp(17), 0, dp(20), 0);
+                tile.setContentDescription(label);
+                tile.setBackground(background(keyColor, 32));
+                clickable(tile, () -> runTool(id));
+                KeyboardIcon symbol = new KeyboardIcon(getContext(), toolIcon(id), foregroundColor);
+                tile.addView(symbol, new LayoutParams(dp(34), dp(32)));
+                TextView title = text(label, 14, foregroundColor);
+                title.setPadding(dp(6), 0, 0, 0);
+                title.setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, TypedValue.COMPLEX_UNIT_SP);
+                title.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                title.setSingleLine();
+                title.setEllipsize(TextUtils.TruncateAt.END);
+                tile.addView(title, new LayoutParams(0, LayoutParams.MATCH_PARENT, 1));
+                tile.addView(text("›", 24, foregroundColor), new LayoutParams(dp(21), LayoutParams.MATCH_PARENT));
+                addKey(line, tile, 1);
+            }
+        }
+        LinearLayout footer = row(panel, .93f);
+        addKey(footer, new View(getContext()), 1);
+        LinearLayout dots = new LinearLayout(getContext());
+        dots.setGravity(Gravity.CENTER);
+        for (int i = 0; i < pages; i++) {
+            final int page = i;
+            TextView dot = text("●", 10, i == toolPage ? foregroundColor : mutedColor);
+            dot.setAlpha(i == toolPage ? .85f : .4f);
+            dot.setContentDescription("Tools page " + (i+1));
+            clickable(dot, () -> { toolPage = page; refreshBody(); });
+            dots.addView(dot, new LayoutParams(dp(17), LayoutParams.MATCH_PARENT));
+        }
+        addKey(footer, dots, 1);
+        LinearLayout edit = new LinearLayout(getContext());
+        edit.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        TextView pencil = text("✎", 22, mutedColor);
+        pencil.setContentDescription("Edit toolbar");
+        GradientDrawable outline = new GradientDrawable();
+        outline.setCornerRadius(dp(24));
+        outline.setStroke(dp(1), mutedColor);
+        pencil.setBackground(outline);
+        clickable(pencil, () -> listener.onTool("toolbar"));
+        edit.addView(pencil, new LayoutParams(dp(72), dp(32)));
+        addKey(footer, edit, 1);
     }
 
-    private void addTool(LinearLayout row, Kind kind, String label, boolean selected, Runnable action) {
-        LinearLayout tile = new LinearLayout(getContext());
-        tile.setOrientation(VERTICAL);
-        tile.setGravity(Gravity.CENTER);
-        tile.setSelected(selected);
-        tile.setContentDescription(label);
-        tile.setBackground(background(selected ? accentColor : keyColor, 8));
-        clickable(tile, action);
-        KeyboardIcon symbol = new KeyboardIcon(getContext(), kind, selected ? accentForeground : accentColor);
-        symbol.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        tile.addView(symbol, new LayoutParams(dp(34), dp(34)));
-        TextView title = text(label, 13, selected ? accentForeground : foregroundColor);
-        title.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        tile.addView(title, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        addKey(row, tile, 1);
+    private void actions(LinearLayout panel, String... titles) {
+        LinearLayout line = row(panel);
+        for (String title : titles) {
+            TextView button = function(title, title, () -> listener.onTool(title));
+            if ("Select".equals(title)) clickable(button, () -> {
+                button.setSelected(!button.isSelected());
+                button.setTextColor(button.isSelected() ? accentColor : foregroundColor);
+                listener.onTool(title);
+            });
+            addKey(line, button, 1);
+        }
     }
 
     private void showEmoji() {
@@ -797,32 +1039,49 @@ public final class KeyboardPanel extends LinearLayout {
         LinearLayout panel = new LinearLayout(getContext());
         panel.setOrientation(VERTICAL);
         LinearLayout tabs = new LinearLayout(getContext());
-        for (int i = 0; i < EMOJI_CATEGORIES.length; i++) {
+        for (int i = 0; i < Emoji.CATEGORIES.length; i++) {
             final int selected = i;
-            TextView tab = text(EMOJI_CATEGORIES[i], 12, i == emojiCategory ? foregroundColor : mutedColor);
+            TextView tab = text(Emoji.CATEGORIES[i], 18, i == emojiCategory ? foregroundColor : mutedColor);
+            tab.setContentDescription(Emoji.LABELS[i]);
             if (i == emojiCategory) tab.setBackground(background(functionColor, 12));
             clickable(tab, () -> { emojiCategory = selected; showEmoji(); });
             tabs.addView(tab, new LayoutParams(0, dp(34), 1));
         }
         panel.addView(tabs);
-        ScrollView scroll = new ScrollView(getContext());
-        LinearLayout grid = new LinearLayout(getContext());
-        grid.setOrientation(VERTICAL);
-        String[] values = EMOJI[emojiCategory];
-        int columns = isLandscape() ? 12 : 8;
-        for (int start = 0; start < values.length; start += columns) {
-            LinearLayout row = new LinearLayout(getContext());
-            for (int i = start; i < Math.min(start + columns, values.length); i++) {
-                String value = values[i];
-                TextView emoji = text(value, 25, foregroundColor);
-                emoji.setContentDescription(value);
-                clickable(emoji, () -> listener.onText(value));
-                row.addView(emoji, new LayoutParams(0, dp(49), 1));
+        ListView grid = new ListView(getContext());
+        grid.setDivider(null);
+        String[] values = Emoji.VALUES[emojiCategory];
+        int columns = Math.max(4, availableWidth() / dp(preferences.emojiSize() + 20));
+        grid.setAdapter(new BaseAdapter() {
+            @Override public int getCount() { return (values.length + columns - 1) / columns; }
+            @Override public Object getItem(int index) { return values[index * columns]; }
+            @Override public long getItemId(int index) { return index; }
+            @Override public View getView(int index, View recycled, ViewGroup parent) {
+                LinearLayout line = (LinearLayout) recycled;
+                if (line == null) {
+                    line = new LinearLayout(getContext());
+                    for (int i = 0; i < columns; i++) {
+                        TextView key = text("", preferences.emojiSize(), foregroundColor);
+                        clickable(key, () -> listener.onText(key.getText().toString()));
+                        key.setOnLongClickListener(v -> {
+                            String variants = Emoji.variants(key.getText().toString());
+                            if (variants.isEmpty()) return false;
+                            showAlternates(key, variants, false);
+                            return true;
+                        });
+                        line.addView(key, new LayoutParams(0, dp(preferences.emojiSize()+24), 1));
+                    }
+                }
+                for (int i = 0; i < columns; i++) {
+                    int pos = index * columns + i;
+                    TextView key = (TextView) line.getChildAt(i);
+                    key.setVisibility(pos >= values.length ? INVISIBLE : VISIBLE);
+                    if (pos < values.length) key.setText(values[pos]);
+                }
+                return line;
             }
-            grid.addView(row, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        }
-        scroll.addView(grid);
-        panel.addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
+        });
+        panel.addView(grid, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1));
         LinearLayout actions = new LinearLayout(getContext());
         addKey(actions, function("ABC", "Return to keyboard", this::toggleEmoji), 1.4f);
         addKey(actions, space(), 4);
@@ -853,15 +1112,6 @@ public final class KeyboardPanel extends LinearLayout {
         return rail;
     }
 
-    private void alphabetRow(String letters, String hints, boolean stagger) {
-        LinearLayout row = row(keys);
-        if (stagger) row.addView(new View(getContext()), new LayoutParams(0, 1, .5f));
-        for (int i = 0; i < letters.length(); i++) {
-            addKey(row, letter(letters.charAt(i), hints.charAt(i)), 1);
-        }
-        if (stagger) row.addView(new View(getContext()), new LayoutParams(0, 1, .5f));
-    }
-
     private void digitRow(LinearLayout parent, float weight) {
         LinearLayout row = row(parent, weight);
         for (char digit : DIGITS.toCharArray()) {
@@ -886,18 +1136,20 @@ public final class KeyboardPanel extends LinearLayout {
         return row;
     }
 
-    private TextView letter(char value, char shortcut) {
+    private TextView letter(char value, String shortcut) {
         String base = String.valueOf(value);
-        KeyTextView key = keyText(shiftState == 0 ? base : base.toUpperCase(Locale.ROOT), 24, false);
+        KeyTextView key = keyText(shiftState == 0 ? base : KeyRows.shift(layout, base), 23, false);
         key.setTag(base);
         letterKeys.add(key);
-        clickable(key, () -> listener.onText(shiftState == 0 ? base : base.toUpperCase(Locale.ROOT)));
-        String alternates = accents(value);
-        if (preferences.symbolHints()) {
-            key.setCornerHint(String.valueOf(shortcut), mutedColor);
-            key.setKeyLabel(key.getText());
+        clickable(key, () -> listener.onText(key.getText().toString()));
+        String alternates = KeyRows.alternates(layout, value);
+        if (!shortcut.isEmpty() && preferences.symbolHints()) {
+            key.setCornerHint(shortcut, mutedColor);
             alternates = shortcut + (alternates.isEmpty() ? "" : " " + alternates);
+        } else if (!alternates.isEmpty()) {
+            key.setCornerHint(alternates.split(" ")[0], mutedColor);
         }
+        key.setKeyLabel(key.getText());
         touchCharacter(key, alternates, true);
         return key;
     }
@@ -915,9 +1167,10 @@ public final class KeyboardPanel extends LinearLayout {
         return key;
     }
 
-    private KeyTextView emojiComma() {
-        KeyTextView key = insertionKey(",", ",");
-        key.setCornerHint("☺︎", mutedColor);
+    private KeyTextView emojiComma(String comma) {
+        KeyTextView key = insertionKey(comma, comma);
+        key.setCornerHint("☺︎", foregroundColor);
+        key.setPadding(0, dp(13), 0, 0);
         key.setContentDescription("Comma. Hold for emoji");
         bindTouch(key, this::toggleEmoji, AudioManager.FX_KEYPRESS_STANDARD, true);
         return key;
@@ -934,6 +1187,8 @@ public final class KeyboardPanel extends LinearLayout {
     private TextView function(String label, String description, Runnable action) {
         TextView key = keyText(label, 14, true);
         key.setContentDescription(description);
+        key.setBackground(keyBackground(functionColor, 32));
+        key.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         clickable(key, action);
         touch(key, null);
         return key;
@@ -960,7 +1215,7 @@ public final class KeyboardPanel extends LinearLayout {
             clickable(label, listener::onEnter);
             key = label;
         }
-        key.setBackground(keyBackground(accentColor, 9));
+        key.setBackground(keyBackground(accentColor, 32));
         bindTouch(key, null, AudioManager.FX_KEYPRESS_RETURN, false);
         return key;
     }
@@ -970,11 +1225,11 @@ public final class KeyboardPanel extends LinearLayout {
         KeyTextView space = keyText(spaceLabel(), 14, true);
         spaceKey = space;
         space.setContentDescription("Space. Swipe left or right to move the cursor. Hold to switch keyboard.");
-        space.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        space.setTypeface(Typeface.DEFAULT);
         space.setBackground(keyBackground(borders ? keyColor : functionColor, 7));
         clickable(space, listener::onSpace);
         space.setHapticFeedbackEnabled(false);
-        space.setOnLongClickListener(v -> { listener.onSwitchIme(); return true; });
+        space.setOnLongClickListener(v -> { chooseLayout(); return true; });
         space.setOnTouchListener(new OnTouchListener() {
             float initialX, initialY, lastX;
             boolean dragging, held;
@@ -998,7 +1253,7 @@ public final class KeyboardPanel extends LinearLayout {
                             held = true;
                             return true;
                         }
-                        if (!dragging && Math.abs(event.getX() - initialX) >= dp(9)) {
+                        if (preferences.spaceSwipe() && !dragging && Math.abs(event.getX() - initialX) >= dp(9)) {
                             dragging = true;
                             cancelTap(view);
                         }
@@ -1025,12 +1280,17 @@ public final class KeyboardPanel extends LinearLayout {
 
     private String spaceLabel() {
         if (inputKind != 0 || sensitive) return "Space";
-        return rawMode ? "ABC" : getContext().getString(R.string.keyboard_name);
+        return rawMode ? "ABC" : Layouts.label(layout);
     }
 
     private View globe() {
-        KeyboardIcon globe = iconKey(Kind.GLOBE, "Switch keyboard. Hold to choose a keyboard", listener::onPreviousIme);
-        touch(globe, listener::onSwitchIme);
+        KeyboardIcon globe = iconKey(Kind.GLOBE, "Switch keyboard. Hold to choose a keyboard", () -> {
+            List<String> enabled = preferences.enabledLayouts();
+            if (enabled.size() == 1) listener.onPreviousIme();
+            else listener.onLayout(enabled.get((enabled.indexOf(layout) + 1) % enabled.size()));
+        });
+        globe.setBackground(keyBackground(keyColor, 6));
+        touch(globe, this::chooseLayout);
         return globe;
     }
 
@@ -1038,7 +1298,8 @@ public final class KeyboardPanel extends LinearLayout {
         KeyboardIcon delete = iconKey(Kind.BACKSPACE, "Delete", listener::onBackspace);
         delete.setOnTouchListener(new OnTouchListener() {
             boolean pressed;
-            int repeats;
+            int repeats, words;
+            float startX;
             final Runnable repeat = new Runnable() {
                 @Override public void run() {
                     if (!pressed || !delete.isAttachedToWindow()) return;
@@ -1051,12 +1312,17 @@ public final class KeyboardPanel extends LinearLayout {
                     case MotionEvent.ACTION_DOWN:
                         finishTap();
                         pressed = true;
-                        repeats = 0;
+                        repeats = words = 0;
+                        startX = event.getX();
                         view.setPressed(true);
                         view.performClick();
                         schedule(repeat, holdDelay);
                         return true;
                     case MotionEvent.ACTION_MOVE:
+                        if (!sensitive && preferences.swipeDelete()) {
+                            words = Math.max(0, (int) ((startX - event.getX()) / dp(30)));
+                            view.setContentDescription(words > 0 ? "Delete " + words + " words" : "Delete");
+                        }
                         if (!inside(view, event, 0)) {
                             pressed = false;
                             view.setPressed(false);
@@ -1065,6 +1331,8 @@ public final class KeyboardPanel extends LinearLayout {
                         return true;
                     case MotionEvent.ACTION_UP:
                     case MotionEvent.ACTION_CANCEL:
+                        if (words > 0 && event.getActionMasked() == MotionEvent.ACTION_UP) listener.onDeleteWords(words);
+                        view.setContentDescription("Delete");
                         pressed = false;
                         view.setPressed(false);
                         cancel(repeat);
@@ -1074,6 +1342,40 @@ public final class KeyboardPanel extends LinearLayout {
             }
         });
         return delete;
+    }
+
+    private final android.graphics.Path trailPath = new android.graphics.Path();
+    private final Paint trailPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final StringBuilder trail = new StringBuilder();
+    private final Rect hit = new Rect();
+    private View glideAnchor;
+
+    private void trace(View anchor, float x, float y) {
+        hit.set(0, 0, anchor.getWidth(), anchor.getHeight());
+        offsetDescendantRectToMyCoords(anchor, hit);
+        float px = x + hit.left;
+        float py = y + hit.top;
+        if (trail.length() == 0) trailPath.moveTo(px, py);
+        else trailPath.lineTo(px, py);
+        for (KeyTextView key : letterKeys) {
+            hit.set(0, 0, key.getWidth(), key.getHeight());
+            offsetDescendantRectToMyCoords(key, hit);
+            if (!hit.contains((int) px, (int) py)) continue;
+            char c = key.getText().charAt(0);
+            if (shiftState == 1 && trail.length() > 0) c = Character.toLowerCase(c);
+            if (trail.length() == 0 || trail.charAt(trail.length()-1) != c) trail.append(c);
+            break;
+        }
+        invalidate();
+    }
+
+    private void endGlide(boolean accept) {
+        if (glideAnchor == null) return;
+        glideAnchor = null;
+        trailPath.reset();
+        if (accept && trail.length() > 1) listener.onGlide(trail.toString());
+        trail.setLength(0);
+        invalidate();
     }
 
     private void touch(View view, Runnable longPress) {
@@ -1134,7 +1436,8 @@ public final class KeyboardPanel extends LinearLayout {
         }
         view.setOnTouchListener(new OnTouchListener() {
             int pointer;
-            float downX;
+            float downX, downY;
+            String flick;
             final Runnable hold = () -> {
                 if (pendingTap == view && view.isAttachedToWindow()) {
                     cancelTap(view);
@@ -1149,6 +1452,8 @@ public final class KeyboardPanel extends LinearLayout {
                         if (alternateAnchor != null) closePopup();
                         pointer = event.getPointerId(index);
                         downX = event.getX(index);
+                        downY = event.getY(index);
+                        flick = null;
                         pressKey(target, longPress == null ? null : hold, sound);
                         if (character) showKeyPreview((TextView) target);
                         return true;
@@ -1156,12 +1461,36 @@ public final class KeyboardPanel extends LinearLayout {
                         index = event.findPointerIndex(pointer);
                         if (index < 0) return true;
                         if (alternateAnchor == target) updateAlternate(event, downX, index);
-                        else if (pendingTap == target && !inside(target, event, index)) cancelTap(target);
+                        else if (target == glideAnchor) trace(target, event.getX(index), event.getY(index));
+                        else if (pendingTap == target) {
+                            float dx = event.getX(index) - downX, dy = event.getY(index) - downY;
+                            if (target.getTag() instanceof String && preferences.flickSymbols()
+                                    && dy > dp(preferences.flickDistance()) && Math.abs(dx) < dp(12)
+                                    && ((KeyTextView) target).cornerHint != null) {
+                                flick = ((KeyTextView) target).cornerHint;
+                                cancelTap(target);
+                            } else if (!inside(target, event, index)) {
+                                cancelTap(target);
+                                if (target.getTag() instanceof String && !sensitive && !rawMode && !dictionary
+                                        && (KeyRows.autoCaps(layout) || layout.equals("iw-IL"))
+                                        && preferences.glideTyping()) {
+                                    glideAnchor = target;
+                                    trace(target, downX, downY);
+                                    trace(target, event.getX(index), event.getY(index));
+                                }
+                            }
+                        }
                         return true;
                     case MotionEvent.ACTION_POINTER_UP:
                     case MotionEvent.ACTION_UP:
                         if (event.getPointerId(index) != pointer) return true;
-                        if (alternateAnchor == target) {
+                        if (target == glideAnchor) {
+                            trace(target, event.getX(index), event.getY(index));
+                            endGlide(event.getY(index) > -getHeight() && trail.length() <= 128);
+                        } else if (flick != null) {
+                            insertText(flick);
+                            flick = null;
+                        } else if (alternateAnchor == target) {
                             updateAlternate(event, downX, index);
                             if (event.getY(index) > target.getHeight() + dp(22)) closePopup();
                             else clickAfterPress(alternateOptions.getChildAt(alternateIndex), false);
@@ -1172,6 +1501,7 @@ public final class KeyboardPanel extends LinearLayout {
                         return true;
                     case MotionEvent.ACTION_CANCEL:
                         cancelTap(target);
+                        if (target == glideAnchor) endGlide(false);
                         if (alternateAnchor == target) closePopup();
                         return true;
                     default: return true;
@@ -1208,6 +1538,15 @@ public final class KeyboardPanel extends LinearLayout {
     // A preview is just paint. No overlay attachment, text layout or measurement on down.
     @Override protected void dispatchDraw(Canvas canvas) {
         super.dispatchDraw(canvas);
+        if (glideAnchor != null) {
+            trailPaint.setColor(accentColor);
+            trailPaint.setAlpha(160);
+            trailPaint.setStrokeCap(Paint.Cap.ROUND);
+            trailPaint.setStrokeJoin(Paint.Join.ROUND);
+            trailPaint.setStyle(Paint.Style.STROKE);
+            trailPaint.setStrokeWidth(dp(6));
+            canvas.drawPath(trailPath, trailPaint);
+        }
         if (previewAnchor == null) return;
         Rect box = previewBounds;
         previewPaint.setColor(accentColor);
@@ -1333,23 +1672,6 @@ public final class KeyboardPanel extends LinearLayout {
         }
     }
 
-    private String accents(char key) {
-        return switch (key) {
-            case 'a' -> "á à â ä ã å æ ā";
-            case 'c' -> "ç č ć";
-            case 'e' -> "é è ê ë ē ě";
-            case 'i' -> "í ì î ï ī ı";
-            case 'n' -> "ñ ń ň";
-            case 'o' -> "ó ò ô ö õ ø œ ō";
-            case 's' -> "ß š ś";
-            case 'u' -> "ú ù û ü ū ǔ";
-            case 'v' -> "ü";
-            case 'y' -> "ý ÿ";
-            case 'z' -> "ž ź ż";
-            default -> "";
-        };
-    }
-
     private void closePopup() {
         if (popup != null) {
             popup.dismiss();
@@ -1376,6 +1698,7 @@ public final class KeyboardPanel extends LinearLayout {
     }
 
     private void cancelTouches() {
+        endGlide(false);
         if (pendingTap != null) cancelTap(pendingTap);
         for (Runnable action : pendingTouchCallbacks) handler.removeCallbacks(action);
         pendingTouchCallbacks.clear();
@@ -1389,8 +1712,9 @@ public final class KeyboardPanel extends LinearLayout {
     }
 
     private int bodyHeight() {
-        boolean extraRow = inputKind == 0 && preferences.numberRow();
-        return dp(keyHeight * (extraRow ? 5 : 4) + 4);
+        boolean extraRow = inputKind == 0 && numberRow();
+        boolean tall = inputKind == 0 && !sensitive && (layout.equals("mul-chart") || layout.equals("te-IN"));
+        return dp((keyHeight - 3) * (tall ? 6 : extraRow ? 5 : 4) + 2);
     }
 
     private int availableWidth() {
@@ -1414,8 +1738,10 @@ public final class KeyboardPanel extends LinearLayout {
     }
 
     private KeyTextView keyText(String label, int size, boolean function) {
+        size = Math.max(10, Math.round(size * preferences.fontScale()));
         KeyTextView key = text(label, size, foregroundColor);
         key.setGravity(Gravity.CENTER);
+        key.setTypeface(Typeface.create(preferences.fontFamily(), Typeface.NORMAL));
         key.setSingleLine(true);
         // These are labels, not editors. A horizontally-scrolling single line uses a
         // million-pixel layout; centered labels must instead center within their key.
@@ -1427,7 +1753,7 @@ public final class KeyboardPanel extends LinearLayout {
                 TypedValue.COMPLEX_UNIT_SP);
         key.setPadding(dp(1), 0, dp(1), 0);
         key.setBackground(keyBackground(function ? functionColor : borders ? keyColor : backgroundColor, 6));
-        if (borders && !function) key.setElevation(dp(1));
+
         return key;
     }
 
@@ -1470,7 +1796,7 @@ public final class KeyboardPanel extends LinearLayout {
 
     private KeyboardIcon iconKey(Kind icon, String description, Runnable action) {
         KeyboardIcon key = icon(icon, description, action);
-        key.setBackground(keyBackground(functionColor, 7));
+        key.setBackground(keyBackground(functionColor, 6));
         touch(key, null);
         return key;
     }
@@ -1516,6 +1842,7 @@ public final class KeyboardPanel extends LinearLayout {
             hintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             hintPaint.setColor(color);
             hintPaint.setTextAlign(Paint.Align.RIGHT);
+            hintPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             hintPaint.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 10,
                     getResources().getDisplayMetrics()));
         }
@@ -1529,7 +1856,13 @@ public final class KeyboardPanel extends LinearLayout {
             super.onDraw(canvas);
             if (hintPaint != null) {
                 float density = getResources().getDisplayMetrics().density;
-                canvas.drawText(cornerHint, getWidth() - 6 * density,
+                if ("☺︎".equals(cornerHint)) {
+                    hintPaint.setTextAlign(Paint.Align.CENTER);
+                    hintPaint.setTextSize(14 * density);
+                    canvas.drawText(cornerHint, getWidth() / 2f, 18 * density, hintPaint);
+                    return;
+                }
+                canvas.drawText(cornerHint, getWidth() - 5 * density,
                         5 * density - hintPaint.ascent(), hintPaint);
             }
         }

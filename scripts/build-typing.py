@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Build the searchable plain text typing lists without connecting the keyboard to a server."""
+import base64
+import collections
+import gzip
+import math
+import pathlib
+import re
+import unicodedata
+import urllib.request
+
+REPO = pathlib.Path(__file__).resolve().parents[1]
+DEST = REPO / "app/src/main/assets/typing"
+CACHE = REPO / "build/typing-inputs"
+AOSP = ("https://android.googlesource.com/platform/packages/inputmethods/LatinIME/+/"
+        "127336e9f29d69607eab55982324b210279ae8c5")
+PAIRS = ("https://raw.githubusercontent.com/synth-inc/predictive-bigrams/"
+         "76001baff94965b9cde7e07a4b0f007ead013a1d/data")
+TELUGU = ("https://raw.githubusercontent.com/hermitdave/FrequencyWords/"
+          "525f9b560de45753a5ea01069454e72e9aa541c6/content/2018/te/te_full.txt")
+
+
+def fetch(name, url):
+    cached = CACHE / name
+    if not cached.exists():
+        with urllib.request.urlopen(url, timeout=40) as source:
+            cached.write_bytes(source.read())
+    return cached.read_bytes()
+
+
+def fold(word):
+    # A tonos can be supplied from the dictionary when typing plain Greek.
+    word = word.lower()
+    if word and '\u0370' <= word[0] <= '\u03ff':
+        word = ''.join(c for c in unicodedata.normalize('NFD', word) if not unicodedata.combining(c))
+    return word
+
+
+def read_words(tag):
+    if tag == 'te-IN':
+        for line in fetch("te.txt", TELUGU).decode().splitlines():
+            word, frequency = line.rsplit(" ", 1)
+            if re.fullmatch(r'[ఀ-౿]+', word):
+                yield word, int(50 + 12 * math.log2(int(frequency)))
+        return
+    language = 'en_US' if tag == 'en-US' else tag.split('-')[0]
+    name = f"{language}_wordlist.combined.gz"
+    encoded = fetch(name + ".b64", f"{AOSP}/dictionaries/{name}?format=TEXT")
+    for line in gzip.decompress(base64.b64decode(encoded)).decode().splitlines():
+        if "possibly_offensive=true" in line or "not_a_word=true" in line:
+            continue
+        match = re.match(r" word=([\w']+),f=(\d+),", line)
+        if match and int(match[2]) >= 26 and match[1].replace("'", "").isalpha():
+            yield match[1], int(match[2])
+
+
+def build(tag):
+    words = {}
+    pairs = collections.defaultdict(collections.Counter)
+    for word, frequency in read_words(tag):
+        key = fold(word)
+        if len(key) <= 30 and key not in words:
+            words[key] = (word, frequency)
+        if len(words) == 110000:
+            break
+
+    if tag != 'te-IN':
+        language = 'he' if tag == 'iw-IL' else tag.split('-')[0]
+        name = f"{language}_bigrams_50k.txt"
+        for line in fetch(name, f"{PAIRS}/{name}").decode().splitlines():
+            a, b, count = line.split('\t')
+            if fold(b) in words:
+                pairs[fold(a)][fold(b)] += int(count)
+
+    # Balance the news and encyclopaedia corpora with short everyday conversations.
+    for line in (REPO / 'words/conversation.txt').read_text(encoding='utf8').splitlines():
+        if line.startswith(tag + ' '):
+            previous = None
+            for word in line.split()[1:]:
+                key = fold(word)
+                display, weight = words.get(key, (word, 0))
+                words[key] = display, max(weight, 135)
+                if previous:
+                    pairs[previous][key] += 2000
+                previous = key
+
+    # Sorted by folded spelling, so exact matches and their completions are neighbours.
+    # Preserve display spelling only when different. Empty trailing columns are optional.
+    with (DEST / f'{tag}.tsv.gzip').open("wb") as raw, gzip.GzipFile(fileobj=raw, mode='wb', mtime=0) as output:
+        for key, (word, weight) in sorted(words.items()):
+            next_words = [words[k][0] for k, _ in pairs[key].most_common(8)] if key in pairs else []
+            fields = [key, str(weight), '' if key == word else word, ' '.join(next_words)]
+            output.write(('\t'.join(fields).rstrip('\t') + '\n').encode())
+    print(tag, len(words), 'words')
+
+
+if __name__ == '__main__':
+    CACHE.mkdir(exist_ok=True, parents=True)
+    DEST.mkdir(exist_ok=True, parents=True)
+    notice = fetch("AOSP.notice", f"{AOSP}/NOTICE?format=TEXT")
+    (DEST.parent / "licenses/LatinIME-NOTICE.txt").write_bytes(base64.b64decode(notice))
+    for tag in ('en-US', 'iw-IL', 'el-GR', 'ru-RU', 'te-IN'):
+        build(tag)

@@ -1,18 +1,65 @@
-# We Board: Learn the goddamn alphabet
+# We Board
 
-An Android keyboard for typing characters and phrases by keyword or reading. Type `nan` for 男, `hi` or `nichi` for 日, `munus`, `girl`, or `woman` for 𒊩, or `sar` for 𒊬. Tap a suggestion to insert it. The chevron at the upper right opens the full scrolling grid.
+An Android keyboard with twelve layouts and an optional dictionary for typing
+characters and phrases by keyword or reading. Open **We Board → Try it** to enable
+the keyboard and choose it in Android. The gear opens settings.
 
-Open **Try it** in We Board to enable and select the keyboard. Space keeps your text as typed by default. Turn on **Space selects exact matches** for conversion with Space. While typing, you can also tap the word at the left of the suggestion strip to keep it as typed. Switch between **Convert** and **ABC** in the toolbar.
+## Typing
 
-We Board defaults to the Slate theme, a dedicated number row, and a 150 ms long-press delay. Hold a letter to type the symbol shown on it, or slide to choose an accent where available. Hold the comma for emoji. Swipe on the spacebar to move the cursor. Tap the globe to return to the previous keyboard, or hold it to open Android’s keyboard picker.
+Tap the globe to advance through the keyboards. Hold Space or the globe to pick
+one by name, manage languages or choose another system keyboard. Change the order
+under **Languages**. The default order follows the phone's Gboard 18.8.4 setup.
 
-Keys respond on contact. When you type with two thumbs, the next press completes the previous tap even if you lift your fingers in reverse order. At the default 35% intensity, Android 8.1 and later use the phone’s keyboard haptic. Choose another intensity in **Preferences** to use a custom pulse, or set it to zero to turn vibrations off.
+| Keyboard | Try it |
+| --- | --- |
+| English (US) | Type or glide across letters. Backspace after a correction restores the word you typed. |
+| עברית | Staggered Hebrew. Hold ש for marks and variants. |
+| Ελληνικά | Hold vowel keys for tonos. |
+| Русский | Hold е for ё and ь for ъ. |
+| IPA Chart | Use the lower-left chart key to cycle consonants, vowels, other consonants and marks. |
+| 简体中文 | Type `zhongguo` and press Space for 中国. |
+| 日本語 | Type `nihongo` for にほんご and tap 日本語 to convert. |
+| 한국어 | Type ㅎㅏㄴ for 한. Delete removes one stroke. |
+| 粵語 | Type `neihou` for 你好 with Jyutping. |
+| 繁體中文 | Type `zhongguo` and press Space for 中國. |
+| IPA QWERTY | Shift changes letters into phonetic symbols. Hold for alternatives. |
+| తెలుగు | Type త ఎ ల ఉ గ ఉ for తెలుగు. Vowels after consonants become vowel signs. |
 
-Use the keyboard icon at the top left to open tools. **Theme & layout** changes the keyboard’s appearance, and **Preferences** controls the number row, long-press delay, and typing shortcuts.
+English, Hebrew, Greek and Russian have offline suggestions and glide typing.
+Telugu has suggestions. The keyboard uses its own [word lists](app/src/main/assets/licenses/typing.md)
+and [conversion dictionaries](app/src/main/assets/licenses/conversion.md).
+These links include the data sources, licenses and commands to rebuild them.
+
+The default theme has dark keys, a number row, symbol hints, a blue return key
+and a 150 ms hold. Swipe Space to move the cursor. Hold comma for emoji. Tap
+with two thumbs in order and lift in either order. Change feedback and layout
+in **Preferences**.
+
+Tap the four squares for more tools. Swipe the tools or tap a dot to change
+pages. The pencil edits the toolbar. Move the floating keyboard by its handle
+and tap the handle to dock. Select text before using the writing tools or
+signboard. Use Clipboard to paste or explicitly pin one clip. Remove it in
+**Clipboard**. Password fields suppress previews, conversion and prediction.
+
+We Board has no Internet permission. Writing tools change the case or spacing
+of selected text. Translate opens Google Translate without sending editor text.
+Scan text opens Google Lens if installed. The microphone uses an enabled voice
+keyboard. GIF and Sticker use Android's file picker in editors that accept
+images. These tools depend on the receiving app and installed services.
+
+## We Board suggestions
+
+On English (US), open **Settings → We Board → Use We Board suggestions**.
+This replaces ordinary word suggestions with your mappings. Try `nan` for 男,
+`hi` or `nichi` for 日, `munus`, `girl`, or `woman` for 𒊩, or `sar` for 𒊬.
+Tap a suggestion to insert it or open the chevron for every match.
+Space keeps the literal text by default. **Typing & candidates → Space selects
+exact matches** turns on conversion with Space. Tap the reading at the left of
+the strip to keep it as typed. All the sections below are under **We Board**.
 
 ## Suggestion languages
 
-In **Settings → Suggestion languages**, use **ASCII to Hanzi** and **ASCII to Kanji** to switch an entire output script on or off. The grid also lets you toggle individual pairs or tap a row or column label to toggle a group. A partially enabled group turns fully on when tapped.
+In **Suggestion languages**, use **ASCII to Hanzi** and **ASCII to Kanji** to switch an entire output script on or off. The grid also lets you toggle individual pairs or tap a row or column label to toggle a group. A partially enabled group turns fully on when tapped.
 
 English → Cuneiform and **A Taste of Cun readings** start enabled. Use **Other cuneiform readings** to enable additional romanized shortcuts, including `ren` → 𒈗. Existing suggestion settings are preserved when the app updates.
 
@@ -36,11 +83,17 @@ The v2 header also supports language pairs. For example, `ren<TAB>人<TAB>#@piny
 
 The bundled dictionary covers the local Heisig tables with Japanese Rōmaji for 3,030 RTK characters and Mandarin Pinyin for 3,035 RTH and 3,018 RSH characters. It also includes readings for Kangxi radicals and encoded teaching components with attested readings. Cuneiform vocabulary includes the 300 signs from *A Taste of Cun*, their book readings, and additional English sign meanings.
 
-Existing installations with an unedited bundled dictionary receive the new vocabulary automatically. For an edited or replaced dictionary, **About → Add built-in words** merges it in. [Bundled dictionary](app/src/main/assets/dictionary.txt)
+Existing installations with an unedited bundled dictionary receive the new vocabulary automatically. For an edited or replaced dictionary, **Add built-in words** merges it in. [Bundled dictionary](app/src/main/assets/dictionary.txt)
 
 Dictionary storage and candidate ranking are local. The keyboard bundles fonts for cuneiform, Egyptian, and Paleo-Hebrew suggestions. Each receiving app controls how inserted text renders.
 
 ## Source and build
+
+Edit the order and labels in `app/src/main/java/org/weboard/ime/data/Layouts.java`
+and the physical rows in `KeyRows.java`. The same rows define glide geometry.
+Declare the corresponding Android subtype in `app/src/main/res/xml/input_method.xml`.
+`Toolbar.java` defines tool order and names. The APK runs independently of Gboard.
+
 
 - `app/` contains the Android input method, keyboard views, dictionary editor, and file picker.
 - `core/` contains the Java parser and candidate index.

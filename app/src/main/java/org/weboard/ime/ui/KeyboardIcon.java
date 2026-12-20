@@ -11,7 +11,7 @@ import android.view.View;
 /** Draws the symbols used on function keys without relying on font glyphs. */
 @SuppressLint("ViewConstructor") // The keyboard creates every icon with an explicit kind and color.
 final class KeyboardIcon extends View {
-    enum Kind { TOOLS, THEME, CHEVRON, SHIFT, BACKSPACE, GLOBE, SETTINGS, ENTER, SEARCH, SEND, DONE, EMOJI, HIDE, PRIVATE, PASTE }
+    enum Kind { MIC, WRITE, TRANSLATE, UNDO, GIF, SIGN, STICKER, EDIT, RESIZE, SCAN, SHARE, HAND, TOOLS, THEME, CHEVRON, SHIFT, BACKSPACE, GLOBE, SETTINGS, ENTER, SEARCH, SEND, DONE, EMOJI, HIDE, PRIVATE, PASTE }
 
     private final Kind icon;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -50,7 +50,7 @@ final class KeyboardIcon extends View {
     @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         canvas.save();
-        int size = Math.round(24 * getResources().getDisplayMetrics().density);
+        int size = Math.round((icon == Kind.BACKSPACE || icon == Kind.SHIFT ? 30 : 24) * getResources().getDisplayMetrics().density);
         canvas.translate((getWidth() - size) / 2f, (getHeight() - size) / 2f);
         canvas.scale(size / 24f, size / 24f);
         paint.setColor(ink);
@@ -65,20 +65,97 @@ final class KeyboardIcon extends View {
                     canvas.drawLine(6, 6, 18, 18, paint);
                     canvas.drawLine(18, 6, 6, 18, paint);
                 } else {
-                    rectangle.set(2, 5, 22, 19);
-                    canvas.drawRoundRect(rectangle, 2, 2, paint);
-                    for (int x = 6; x <= 18; x += 4) {
-                        canvas.drawPoint(x, 9, paint);
-                        canvas.drawPoint(x, 12, paint);
-                    }
-                    canvas.drawLine(8, 16, 16, 16, paint);
+                    paint.setStyle(Paint.Style.FILL);
+                    for (int i = 3; i <= 13; i += 10) for (int j = 3; j <= 13; j += 10)
+                        canvas.drawRoundRect(i,j,i+8,j+8,2,2,paint);
                 }
                 break;
-            case THEME:
-                canvas.drawCircle(12, 12, 8, paint);
-                rectangle.set(4, 4, 20, 20);
+            case MIC:
                 paint.setStyle(Paint.Style.FILL);
-                canvas.drawArc(rectangle, 90, 180, true, paint);
+                canvas.drawRoundRect(9,2,15,14,3,3,paint);
+                paint.setStyle(Paint.Style.STROKE);
+                canvas.drawArc(6,5,18,17,0,180,false,paint);
+                canvas.drawLine(12,17,12,21,paint);
+                break;
+            case WRITE:
+                path.moveTo(9,20); path.lineTo(9,17); path.lineTo(18,8);
+                path.lineTo(21,11); path.lineTo(12,20); path.close();
+                canvas.drawPath(path,paint);
+                paint.setStyle(Paint.Style.FILL);
+                for (int i = 0; i < 3; i++) {
+                    canvas.save();
+                    canvas.translate(i==0 ? 6 : i==1 ? 14 : 4, i==0 ? 7 : i==1 ? 4 : 15);
+                    if (i>0) canvas.scale(.5f,.5f);
+                    path.reset(); path.moveTo(-5,0); path.quadTo(0,0,0,-5);
+                    path.quadTo(0,0,5,0); path.quadTo(0,0,0,5); path.quadTo(0,0,-5,0);
+                    canvas.drawPath(path,paint);
+                    canvas.restore();
+                }
+                break;
+            case TRANSLATE:
+                canvas.drawRoundRect(3,4,14,16,1,1,paint);
+                canvas.drawRoundRect(11,8,21,20,1,1,paint);
+                paint.setStyle(Paint.Style.FILL);
+                canvas.drawRect(3,4,14,16,paint);
+                paint.setTextSize(10);
+                paint.setFakeBoldText(true);
+                canvas.drawText("文",12,18,paint);
+                paint.setColor(0xff38393a);
+                canvas.drawText("G",4,14,paint);
+                break;
+            case UNDO:
+                path.moveTo(8,6); path.lineTo(4,10); path.lineTo(8,14);
+                path.moveTo(4,10); path.lineTo(14,10); path.cubicTo(21,10,21,18,14,18);
+                path.lineTo(6,18); canvas.drawPath(path,paint);
+                break;
+            case EDIT:
+                canvas.drawLine(12,3,12,21,paint);
+                canvas.drawLine(8,3,16,3,paint);
+                canvas.drawLine(8,21,16,21,paint);
+                canvas.drawLine(4,12,6,10,paint); canvas.drawLine(4,12,6,14,paint);
+                canvas.drawLine(20,12,18,10,paint); canvas.drawLine(20,12,18,14,paint);
+                break;
+            case GIF: case SIGN:
+                paint.setStyle(Paint.Style.FILL);
+                paint.setTextSize(11);
+                paint.setFakeBoldText(true);
+                paint.setTextAlign(Paint.Align.CENTER);
+                canvas.drawText(icon == Kind.GIF ? "GIF" : "Aa",12,16,paint);
+                break;
+            case RESIZE: case SCAN:
+                for (int i=0;i<4;i++) {
+                    canvas.rotate(90,12,12);
+                    canvas.drawLine(3,3,3,8,paint);
+                    canvas.drawLine(3,3,8,3,paint);
+                    canvas.drawPoint(12,3,paint);
+                }
+                if (icon == Kind.SCAN) canvas.drawLine(6,12,18,12,paint);
+                break;
+            case STICKER:
+                path.moveTo(3,3); path.lineTo(21,3); path.lineTo(21,15);
+                path.lineTo(15,21); path.lineTo(3,21); path.close();
+                canvas.drawPath(path,paint);
+                canvas.drawPoint(8,9,paint); canvas.drawPoint(15,8,paint);
+                canvas.drawArc(7,7,16,14,20,140,false,paint);
+                canvas.drawLine(15,15,21,15,paint); canvas.drawLine(15,15,15,21,paint);
+                break;
+            case SHARE:
+                canvas.drawLine(5,12,18,5,paint); canvas.drawLine(5,12,18,19,paint);
+                paint.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(5,12,3,paint); canvas.drawCircle(18,5,3,paint);
+                canvas.drawCircle(18,19,3,paint);
+                break;
+            case HAND:
+                canvas.drawRoundRect(3,6,21,18,2,2,paint);
+                canvas.drawLine(9,6,9,18,paint); canvas.drawLine(12,12,18,12,paint);
+                break;
+            case THEME:
+                path.moveTo(13,21); path.cubicTo(1,22,-1,3,12,3);
+                path.cubicTo(22,3,25,16,15,15); path.quadTo(11,15,13,21);
+                canvas.drawPath(path,paint);
+                paint.setStrokeWidth(3);
+                canvas.drawPoint(7,11,paint); canvas.drawPoint(10,7,paint);
+                canvas.drawPoint(15,8,paint); canvas.drawPoint(18,11,paint);
                 break;
             case CHEVRON:
                 path.moveTo(6, expanded ? 15 : 9);
@@ -112,8 +189,9 @@ final class KeyboardIcon extends View {
                 canvas.drawArc(rectangle, 20, 140, false, paint);
                 break;
             case SETTINGS:
-                canvas.drawCircle(12, 12, 6, paint);
-                canvas.drawCircle(12, 12, 2.1f, paint);
+                paint.setStrokeWidth(4);
+                canvas.drawCircle(12, 12, 5.4f, paint);
+
                 for (int i = 0; i < 8; i++) {
                     canvas.save(); canvas.rotate(i * 45, 12, 12);
                     canvas.drawLine(12, 3, 12, 5, paint); canvas.restore();

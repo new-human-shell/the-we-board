@@ -1,4 +1,90 @@
 <?xml version="1.0" encoding="utf-8"?>
 <input-method xmlns:android="http://schemas.android.com/apk/res/android"
     android:settingsActivity="org.weboard.ime.SettingsActivity"
-    android:supportsSwitchingToNextInputMethod="true" />
+    android:supportsSwitchingToNextInputMethod="true">
+    <subtype
+        android:label="@string/layout_en_us"
+        android:imeSubtypeLocale="en_US"
+        android:languageTag="en-US"
+        android:imeSubtypeMode="keyboard"
+        android:imeSubtypeExtraValue="layout=en-US"
+        android:subtypeId="1594443099"
+        android:isAsciiCapable="true" />
+    <subtype
+        android:label="@string/layout_iw_il"
+        android:imeSubtypeLocale="he_IL"
+        android:languageTag="iw-IL"
+        android:imeSubtypeMode="keyboard"
+        android:imeSubtypeExtraValue="layout=iw-IL"
+        android:subtypeId="-1641843089" />
+    <subtype
+        android:label="@string/layout_el_gr"
+        android:imeSubtypeLocale="el_GR"
+        android:languageTag="el-GR"
+        android:imeSubtypeMode="keyboard"
+        android:imeSubtypeExtraValue="layout=el-GR"
+        android:subtypeId="1164656182" />
+    <subtype
+        android:label="@string/layout_ru_ru"
+        android:imeSubtypeLocale="ru_RU"
+        android:languageTag="ru-RU"
+        android:imeSubtypeMode="keyboard"
+        android:imeSubtypeExtraValue="layout=ru-RU"
+        android:subtypeId="-1807566855" />
+    <subtype
+        android:label="@string/layout_mul_chart"
+        android:imeSubtypeLocale="mul__#x-ipa"
+        android:languageTag="mul-x-ipa"
+        android:imeSubtypeMode="keyboard"
+        android:imeSubtypeExtraValue="layout=mul-chart"
+        android:subtypeId="114026372" />
+    <subtype
+        android:label="@string/layout_zh_cn"
+        android:imeSubtypeLocale="zh_CN"
+        android:languageTag="zh-CN"
+        android:imeSubtypeMode="keyboard"
+        android:imeSubtypeExtraValue="layout=zh-CN"
+        android:subtypeId="617035939" />
+    <subtype
+        android:label="@string/layout_ja_jp"
+        android:imeSubtypeLocale="ja_JP"
+        android:languageTag="ja-JP"
+        android:imeSubtypeMode="keyboard"
+        android:imeSubtypeExtraValue="layout=ja-JP"
+        android:subtypeId="-1318396357" />
+    <subtype
+        android:label="@string/layout_ko_kr"
+        android:imeSubtypeLocale="ko_KR"
+        android:languageTag="ko-KR"
+        android:imeSubtypeMode="keyboard"
+        android:imeSubtypeExtraValue="layout=ko-KR"
+        android:subtypeId="-1906255757" />
+    <subtype
+        android:label="@string/layout_zh_hk"
+        android:imeSubtypeLocale="zh_HK"
+        android:languageTag="zh-HK"
+        android:imeSubtypeMode="keyboard"
+        android:imeSubtypeExtraValue="layout=zh-HK"
+        android:subtypeId="-159337957" />
+    <subtype
+        android:label="@string/layout_zh_tw"
+        android:imeSubtypeLocale="zh_TW"
+        android:languageTag="zh-TW"
+        android:imeSubtypeMode="keyboard"
+        android:imeSubtypeExtraValue="layout=zh-TW"
+        android:subtypeId="-2140918117" />
+    <subtype
+        android:label="@string/layout_mul_qwerty"
+        android:imeSubtypeLocale="mul__#x-ipa"
+        android:languageTag="mul-x-ipa"
+        android:imeSubtypeMode="keyboard"
+        android:imeSubtypeExtraValue="layout=mul-qwerty"
+        android:subtypeId="885661669" />
+    <subtype
+        android:label="@string/layout_te_in"
+        android:imeSubtypeLocale="te_IN"
+        android:languageTag="te-IN"
+        android:imeSubtypeMode="keyboard"
+        android:imeSubtypeExtraValue="layout=te-IN"
+        android:subtypeId="-693334746" />
+</input-method>

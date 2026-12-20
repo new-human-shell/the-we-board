@@ -26,7 +26,6 @@ import android.widget.AbsListView;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ScrollView;
@@ -37,6 +36,7 @@ import org.weboard.core.Candidate;
 import org.weboard.core.CandidateEngine;
 import org.weboard.core.DictionaryParser;
 import org.weboard.core.Entry;
+import org.weboard.ime.KeyboardSettings.Section;
 import org.weboard.ime.data.DictionaryDocuments;
 import org.weboard.ime.data.DictionaryRepository;
 import org.weboard.ime.data.ImePreferences;
@@ -53,6 +53,9 @@ import java.util.concurrent.Executors;
 public final class SettingsActivity extends Activity {
     static final String OPEN_SETTINGS = "org.weboard.ime.OPEN_SETTINGS";
     static final String OPEN_THEME = "org.weboard.ime.OPEN_THEME";
+    static final String OPEN_LANGUAGES = "org.weboard.ime.OPEN_LANGUAGES";
+    static final String OPEN_RESIZE = "org.weboard.ime.OPEN_RESIZE";
+    static final String OPEN_TOOLBAR = "org.weboard.ime.OPEN_TOOLBAR";
     private static final int IMPORT_DOCUMENT = 40;
     private static final int EXPORT_DOCUMENT = 41;
     private static final int PAGE_SIZE = 80;
@@ -61,9 +64,6 @@ public final class SettingsActivity extends Activity {
     private DictionaryRepository repository;
     private ImePreferences preferences;
     private LinearLayout root;
-    private LinearLayout brand;
-    private LinearLayout navigation;
-    private LinearLayout settingsBar;
     private TextView settingsTitle;
     private OnBackInvokedCallback settingsBack;
     private FrameLayout pageHost;
@@ -75,11 +75,15 @@ public final class SettingsActivity extends Activity {
     private List<Entry> filtered = Collections.emptyList();
     private int visibleCount;
     private long filterRequest;
-    private String page = "Dictionary";
-    private KeyboardSettings.Section settingsSection;
+    private Section settingsSection;
     private String query = "";
     private String trialDraft = "";
+    private EditText trialEditor;
+    private TextView trialStatus;
+    private TextView trialDirections;
+    private View enableSuggestions;
     private Uri pendingImport;
+    private boolean openingDictionary;
     private boolean destroyed;
     private boolean dark;
     private SettingsViews views;
@@ -90,43 +94,55 @@ public final class SettingsActivity extends Activity {
         setTheme(dark ? R.style.AppThemeDark : R.style.AppThemeLight);
         super.onCreate(state);
         if (state != null) {
-            page = state.getString("page", "Dictionary");
             String section = state.getString("settings_section");
-            if (section != null) settingsSection = KeyboardSettings.Section.valueOf(section);
+            if (section != null) settingsSection = Section.valueOf(section);
             query = state.getString("query", "");
             trialDraft = state.getString("trial_draft", "");
             String uri = state.getString("pending_import");
             if (uri != null) pendingImport = Uri.parse(uri);
-        } else if (getIntent().getBooleanExtra(OPEN_SETTINGS, false)) {
-            page = "Settings";
-            if (getIntent().getBooleanExtra(OPEN_THEME, false)) settingsSection = KeyboardSettings.Section.THEME;
+        } else {
+            settingsSection = requestedSection(getIntent());
         }
         views = new SettingsViews(this, dark);
         buildShell();
-        runTask("Opening your dictionary…", () -> DictionaryRepository.get(this), value -> {
-            repository = value;
-            renderPage();
-            if (repository.loadError() != null) showError("Dictionary could not be loaded", repository.loadError());
-            if (pendingImport != null) readImport(pendingImport);
-        });
+        renderPage();
+    }
+
+    private static Section requestedSection(Intent intent) {
+        if (intent.getBooleanExtra(OPEN_THEME, false)) return Section.THEME;
+        if (intent.getBooleanExtra(OPEN_LANGUAGES, false)) return Section.LANGUAGES;
+        if (intent.getBooleanExtra(OPEN_RESIZE, false)) return Section.RESIZE;
+        if (intent.getBooleanExtra(OPEN_TOOLBAR, false)) return Section.TOOLBAR;
+        return null;
     }
 
     @Override protected void onResume() {
         super.onResume();
-        if (repository != null && ("Try it".equals(page) || "About".equals(page))) renderPage();
+        if (settingsSection == null) renderPage();
+        if (trialEditor != null) {
+            updateTrialStatus();
+            if (trialEditor.hasFocus()) trialEditor.post(() -> {
+                if (trialEditor != null && trialEditor.hasFocus()) showKeyboard(trialEditor);
+            });
+        }
     }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        setIntent(intent);
-        if (intent.getBooleanExtra(OPEN_SETTINGS, false)) {
-            page = "Settings";
-            showSettingsSection(intent.getBooleanExtra(OPEN_THEME, false) ? KeyboardSettings.Section.THEME : null);
+        // The keyboard can open its gear over its own test editor. Keep that editor
+        // in the back stack so Android preserves the selection and scroll position.
+        if (trialEditor != null && intent.getBooleanExtra(OPEN_SETTINGS, false)) {
+            Intent settings = new Intent(this, SettingsActivity.class);
+            for (String key : new String[]{OPEN_THEME, OPEN_LANGUAGES, OPEN_RESIZE, OPEN_TOOLBAR})
+                settings.putExtra(key, intent.getBooleanExtra(key, false));
+            startActivity(settings);
+            return;
         }
+        setIntent(intent);
+        showSettingsSection(requestedSection(intent));
     }
 
     @Override public void onSaveInstanceState(Bundle state) {
-        state.putString("page", page);
         if (settingsSection != null) state.putString("settings_section", settingsSection.name());
         state.putString("query", query);
         state.putString("trial_draft", trialDraft);
@@ -142,15 +158,20 @@ public final class SettingsActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (settingsSection != null) showSettingsSection(null);
+        if (settingsSection != null) navigateUp();
         else super.onBackPressed();
+    }
+
+    private void navigateUp() {
+        if (settingsSection == null) finish();
+        else showSettingsSection(settingsSection.parent());
     }
 
     private void buildShell() {
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                 | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
         getWindow().setStatusBarColor(views.background);
-        getWindow().setNavigationBarColor(Build.VERSION.SDK_INT < 27 && !dark ? 0xff1b1d22 : views.background);
+        getWindow().setNavigationBarColor(Build.VERSION.SDK_INT < 27 && !dark ? 0xff2a2a2c : views.background);
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
@@ -175,39 +196,16 @@ public final class SettingsActivity extends Activity {
             updateDictionaryHeader();
             return insets;
         });
-        brand = views.row();
-        brand.setGravity(Gravity.CENTER_VERTICAL);
-        brand.setPadding(views.dp(20), views.dp(14), views.dp(20), views.dp(12));
-        ImageView mark = new ImageView(this);
-        mark.setImageResource(R.drawable.ic_launcher);
-        mark.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        mark.setBackground(views.shape(views.accentSoft, 18));
-        mark.setClipToOutline(true);
-        mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        brand.addView(mark, new LinearLayout.LayoutParams(views.dp(52), views.dp(52)));
-        LinearLayout names = views.column();
-        names.setPadding(views.dp(13), 0, 0, 0);
-        TextView title = views.text(getString(R.string.app_name), 23, views.ink);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        names.addView(title);
-        brand.addView(names, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        root.addView(brand);
-        navigation = views.row();
-        navigation.setPadding(views.dp(12), 0, views.dp(12), views.dp(8));
-        root.addView(navigation);
-        settingsBar = views.row();
+        LinearLayout settingsBar = views.row();
         settingsBar.setGravity(Gravity.CENTER_VERTICAL);
-        settingsBar.setPadding(views.dp(18), views.dp(8), views.dp(18), views.dp(12));
-        TextView back = views.text("←", 23, views.accent);
-        back.setGravity(Gravity.CENTER);
-        back.setBackground(views.shape(views.accentSoft, 16));
-        back.setContentDescription("Back to Settings");
+        settingsBar.setPaddingRelative(views.dp(12), views.dp(4), views.dp(16), views.dp(4));
+        View back = views.icon(SettingsIcon.Kind.BACK, views.ink);
+        back.setContentDescription("Back");
         back.setFocusable(true);
-        back.setOnClickListener(view -> showSettingsSection(null));
+        back.setOnClickListener(view -> navigateUp());
         settingsBar.addView(back, new LinearLayout.LayoutParams(views.dp(48), views.dp(48)));
         settingsTitle = views.text("", 22, views.ink);
-        settingsTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        settingsTitle.setPaddingRelative(views.dp(14), 0, 0, 0);
+        settingsTitle.setPaddingRelative(views.dp(24), 0, 0, 0);
         settingsBar.addView(settingsTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         root.addView(settingsBar);
         progress = views.text("", 12, views.accent);
@@ -218,46 +216,16 @@ public final class SettingsActivity extends Activity {
         root.addView(pageHost, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(root);
         root.requestApplyInsets();
-        renderNavigation();
-        TextView waiting = views.text("Opening your dictionary…", 16, views.muted);
-        waiting.setPadding(views.dp(24), views.dp(24), views.dp(24), views.dp(24));
-        pageHost.addView(waiting);
     }
 
     private void renderNavigation() {
-        boolean inSection = "Settings".equals(page) && settingsSection != null;
-        brand.setVisibility(inSection ? View.GONE : View.VISIBLE);
-        navigation.setVisibility(inSection ? View.GONE : View.VISIBLE);
-        settingsBar.setVisibility(inSection ? View.VISIBLE : View.GONE);
-        if (inSection) {
-            settingsTitle.setText(settingsSection.title);
-            if (Build.VERSION.SDK_INT >= 33 && settingsBack == null) {
-                settingsBack = () -> showSettingsSection(null);
-                getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                        OnBackInvokedDispatcher.PRIORITY_DEFAULT, settingsBack);
-            }
-            return;
-        }
-        clearSettingsBack();
-        navigation.removeAllViews();
-        for (String destination : new String[]{"Dictionary", "Settings", "Try it", "About"}) {
-            boolean selected = destination.equals(page);
-            TextView tab = views.text(destination, 13, selected ? views.accent : views.muted);
-            tab.setGravity(Gravity.CENTER);
-            tab.setTypeface(Typeface.DEFAULT, selected ? Typeface.BOLD : Typeface.NORMAL);
-            tab.setSelected(selected);
-            tab.setBackground(views.shape(selected ? views.accentSoft : views.background, 16));
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, views.dp(44), 1);
-            params.setMargins(views.dp(2), 0, views.dp(2), 0);
-            navigation.addView(tab, params);
-            tab.setOnClickListener(view -> {
-                View focused = getCurrentFocus();
-                if (focused != null) ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
-                        .hideSoftInputFromWindow(focused.getWindowToken(), 0);
-                page = destination;
-                renderNavigation();
-                renderPage();
-            });
+        settingsTitle.setText(settingsSection == null
+                ? getString(R.string.settings_title, getString(R.string.keyboard_name)) : settingsSection.title);
+        if (settingsSection == null) clearSettingsBack();
+        else if (Build.VERSION.SDK_INT >= 33 && settingsBack == null) {
+            settingsBack = this::navigateUp;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, settingsBack);
         }
     }
 
@@ -268,32 +236,59 @@ public final class SettingsActivity extends Activity {
         }
     }
 
-    private void showSettingsSection(KeyboardSettings.Section section) {
+    private void showSettingsSection(Section section) {
+        View focused = getCurrentFocus();
+        if (focused != null) ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
+                .hideSoftInputFromWindow(focused.getWindowToken(), 0);
         settingsSection = section;
-        renderNavigation();
         renderPage();
     }
 
+    private boolean needsDictionary() {
+        return settingsSection == Section.DICTIONARY || settingsSection == Section.FORMAT
+                || settingsSection == Section.TRIAL || settingsSection == Section.RANKING;
+    }
+
+    private void refreshPage() {
+        int scrollY = pageHost.getChildAt(0).getScrollY();
+        renderPage();
+        View page = pageHost.getChildAt(0);
+        if (page != null) page.post(() -> page.scrollTo(0, scrollY));
+    }
+
     private void renderPage() {
-        if (repository == null || destroyed) return;
+        if (destroyed) return;
+        renderNavigation();
         pageHost.removeAllViews();
         entryAdapter = null;
+        trialEditor = null;
+        trialStatus = null;
+        trialDirections = null;
+        enableSuggestions = null;
         listCount = null;
         dictionaryActions = null;
-        switch (page) {
-            case "Settings": {
-                KeyboardSettings settings = new KeyboardSettings(this, views, preferences, this::renderPage, () -> {
-                    repository.clearUsage();
-                    toast("Learned ranking cleared");
-                });
-                LinearLayout content = scrollPage();
-                if (settingsSection == null) settings.showIndex(content, this::showSettingsSection);
-                else settings.populate(content, settingsSection);
-                break;
-            }
-            case "Try it": tryPage(); break;
-            case "About": aboutPage(); break;
-            default: dictionaryPage();
+        if (repository == null && needsDictionary()) {
+            if (openingDictionary) return;
+            openingDictionary = true;
+            runTask("Opening your dictionary…", () -> DictionaryRepository.get(this), value -> {
+                openingDictionary = false;
+                repository = value;
+                if (needsDictionary()) renderPage();
+                if (repository.loadError() != null) showError("Dictionary could not be loaded", repository.loadError());
+                if (pendingImport != null) readImport(pendingImport);
+            });
+        } else if (settingsSection == Section.DICTIONARY) dictionaryPage();
+        else if (settingsSection == Section.TRIAL) tryPage();
+        else if (settingsSection == Section.FORMAT) formatPage();
+        else {
+            KeyboardSettings settings = new KeyboardSettings(this, views, preferences, this::showSettingsSection,
+                    this::refreshPage, () -> {
+                        repository.clearUsage();
+                        toast("Learned ranking cleared");
+                    });
+            LinearLayout content = scrollPage();
+            if (settingsSection == null) settings.showIndex(content, isEnabled());
+            else settings.populate(content, settingsSection);
         }
     }
 
@@ -562,20 +557,21 @@ public final class SettingsActivity extends Activity {
         LinearLayout content = scrollPage();
         views.section(content, "Make it your keyboard");
         LinearLayout setup = views.card();
-        boolean enabled = isEnabled();
-        String current = Settings.Secure.getString(getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
-        boolean selected = current != null && current.startsWith(getPackageName() + "/");
-        TextView status = views.text(selected ? "✓ We Board is selected" : enabled ? "✓ Enabled · choose it to start typing" : "Two steps to start typing", 18, views.ink);
-        status.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        setup.addView(status);
+        trialStatus = views.text("", 18, views.ink);
+        trialStatus.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        setup.addView(trialStatus);
         views.addParagraph(setup, "Enable We Board in Android settings, then choose it as your current keyboard.");
         setup.addView(views.button("Enable We Board", () -> startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))));
         setup.addView(views.button("Choose keyboard", this::chooseKeyboard));
         content.addView(setup, views.cardParams());
         views.section(content, "Type here");
         LinearLayout trial = views.card();
-        views.addParagraph(trial, "Try sky, alpha, fire, or ox head. Tap a suggestion to insert it or open the chevron to browse every match.");
-        EditText editor = views.editText("sky → 𒀭\nalpha → α");
+        trialDirections = views.addParagraph(trial, "");
+        enableSuggestions = views.button("Enable suggestions in English", this::enableTrialSuggestions);
+        trial.addView(enableSuggestions);
+        EditText editor = views.editText("Type here");
+        trialEditor = editor;
+        updateTrialStatus();
         editor.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         editor.setImeOptions(editor.getImeOptions() | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         editor.setGravity(Gravity.TOP | Gravity.START);
@@ -584,10 +580,7 @@ public final class SettingsActivity extends Activity {
         editor.setText(trialDraft);
         editor.addTextChangedListener(watcher(() -> trialDraft = editor.getText().toString()));
         trial.addView(editor, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, views.dp(180)));
-        trial.addView(views.button("Open keyboard", () -> {
-            editor.requestFocus();
-            ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT);
-        }));
+        trial.addView(views.button("Open keyboard", () -> showKeyboard(editor)));
         content.addView(trial, views.cardParams());
         views.section(content, "Look up a trigger");
         LinearLayout lookup = views.card();
@@ -619,6 +612,30 @@ public final class SettingsActivity extends Activity {
         content.addView(lookup, views.cardParams());
     }
 
+    private void showKeyboard(EditText editor) {
+        editor.requestFocus();
+        ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT);
+    }
+
+    private void updateTrialStatus() {
+        String current = Settings.Secure.getString(getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
+        boolean selected = current != null && current.startsWith(getPackageName() + "/");
+        trialStatus.setText(selected ? R.string.trial_selected : isEnabled()
+                ? R.string.trial_enabled : R.string.trial_setup);
+        boolean ready = preferences.weBoardEnabled() && "en-US".equals(preferences.activeLayout());
+        enableSuggestions.setVisibility(ready ? View.GONE : View.VISIBLE);
+        trialDirections.setText(ready ? R.string.trial_ready : R.string.trial_enable);
+    }
+
+    private void enableTrialSuggestions() {
+        List<String> layouts = new ArrayList<>(preferences.enabledLayouts());
+        if (!layouts.contains("en-US")) layouts.add("en-US");
+        preferences.shared().edit().putString(ImePreferences.ENABLED_LAYOUTS, String.join(",", layouts))
+                .putString(ImePreferences.ACTIVE_LAYOUT, "en-US").putBoolean(ImePreferences.WE_BOARD, true).apply();
+        updateTrialStatus();
+        showKeyboard(trialEditor);
+    }
+
     private boolean isEnabled() {
         InputMethodManager manager = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
         for (InputMethodInfo info : manager.getEnabledInputMethodList()) if (getPackageName().equals(info.getPackageName())) return true;
@@ -627,7 +644,7 @@ public final class SettingsActivity extends Activity {
 
     private void chooseKeyboard() { ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).showInputMethodPicker(); }
 
-    private void aboutPage() {
+    private void formatPage() {
         LinearLayout content = scrollPage();
         views.section(content, "Dictionary format");
         LinearLayout format = views.card();
@@ -654,7 +671,7 @@ public final class SettingsActivity extends Activity {
         scroll.setFillViewport(true);
         scroll.setClipToPadding(false);
         LinearLayout content = views.column();
-        content.setPadding(views.dp(18), views.dp(4), views.dp(18), views.dp(24));
+        content.setPadding(views.dp(16), views.dp(settingsSection == null ? 24 : 8), views.dp(16), views.dp(24));
         scroll.addView(content);
         pageHost.addView(scroll, matchFrame());
         return content;
@@ -689,6 +706,7 @@ public final class SettingsActivity extends Activity {
                 runOnUiThread(() -> {
                     if (destroyed || isFinishing()) return;
                     progress.setVisibility(View.GONE);
+                    openingDictionary = false;
                     pendingImport = null;
                     showError("Could not complete the action", exception.getMessage() == null ? "Please try again." : exception.getMessage());
                 });

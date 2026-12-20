@@ -2,203 +2,389 @@ package org.weboard.ime;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.res.ColorStateList;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.graphics.Typeface;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
-import android.widget.Switch;
 import android.widget.TextView;
 
+import org.weboard.ime.SettingsIcon.Kind;
 import org.weboard.ime.data.ImePreferences;
+import org.weboard.ime.data.Layouts;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Consumer;
 
-/** Controls for typing, appearance, key feedback, and learning. */
+import static org.weboard.ime.KeyboardSettings.Section.*;
+
+/** Settings shared by the launcher, keyboard gear and Android's input method list. */
 final class KeyboardSettings {
     enum Section {
-        LANGUAGES("Suggestion languages", "Choose input languages and output scripts", "文"),
-        PREFERENCES("Preferences", "Number row, capitalization, and key press", "⌨︎"),
-        THEME("Theme & layout", "Colors, key borders, and keyboard size", "◐"),
-        TYPING("Typing & candidates", "Prefix suggestions, Space, and candidate notes", "↳"),
-        PERSONALIZATION("Personalization", "Candidate ranking and incognito", "◉");
+        LANGUAGES("Languages"), PREFERENCES("Preferences"), THEME("Theme"),
+        CORRECTIONS("Corrections & suggestions"), GLIDE("Glide typing"), VOICE("Voice typing"),
+        EMOJI("Emojis, stickers & GIFs"), CLIPBOARD("Clipboard"), WE_BOARD("We Board"),
+        PRIVACY("Privacy"), ABOUT("About"), HELP("Help & feedback"),
+        TOOLBAR("Toolbar"), RESIZE("Resize"), DICTIONARY("Dictionary"), TRIAL("Try it"),
+        FORMAT("Dictionary format"), PAIRS("Suggestion languages"), TYPING("Typing & candidates"),
+        RANKING("Personalization");
 
         final String title;
-        final String description;
-        final String symbol;
+        Section(String title) { this.title = title; }
 
-        Section(String title, String description, String symbol) {
-            this.title = title;
-            this.description = description;
-            this.symbol = symbol;
+        Section parent() {
+            return switch (this) {
+                case TOOLBAR, RESIZE -> PREFERENCES;
+                case DICTIONARY, TRIAL, FORMAT, PAIRS, TYPING, RANKING -> WE_BOARD;
+                default -> null;
+            };
         }
     }
 
     private final Activity activity;
     private final SettingsViews views;
     private final ImePreferences preferences;
+    private final Consumer<Section> open;
     private final Runnable refresh;
     private final Runnable clearUsage;
 
     KeyboardSettings(Activity activity, SettingsViews views, ImePreferences preferences,
-                     Runnable refresh, Runnable clearUsage) {
+                     Consumer<Section> open, Runnable refresh, Runnable clearUsage) {
         this.activity = activity;
         this.views = views;
         this.preferences = preferences;
+        this.open = open;
         this.refresh = refresh;
         this.clearUsage = clearUsage;
     }
 
-    void showIndex(LinearLayout content, Consumer<Section> open) {
-        LinearLayout list = views.column();
-        list.setBackground(views.shape(views.surface, 20));
-        list.setClipToOutline(true);
-        Section[] sections = Section.values();
-        for (int i = 0; i < sections.length; i++) {
-            Section section = sections[i];
-            if (i > 0) views.divider(list, 64);
-            list.addView(views.preferenceRow(section.title, section.description, section.symbol,
-                    () -> open.accept(section)));
-        }
-        content.addView(list, views.cardParams());
+    void showIndex(LinearLayout content, boolean enabled) {
+        if (!enabled) indexGroup(content, link(TRIAL, Kind.KEYBOARD, "Enable and select We Board"));
+        List<String> languages = new ArrayList<>();
+        for (String id : preferences.enabledLayouts()) languages.add(Layouts.name(id));
+        indexGroup(content, link(LANGUAGES, Kind.GLOBE, String.join(", ", languages)),
+                link(PREFERENCES, Kind.PREFERENCES), link(THEME, Kind.THEME));
+        indexGroup(content, link(CORRECTIONS, Kind.CORRECTIONS), link(GLIDE, Kind.GLIDE),
+                link(VOICE, Kind.VOICE), link(EMOJI, Kind.EMOJI));
+        indexGroup(content, link(CLIPBOARD, Kind.CLIPBOARD),
+                link(WE_BOARD, Kind.DICTIONARY, "Dictionary, scripts and candidate matching"));
+        indexGroup(content, link(PRIVACY, Kind.PRIVACY),
+                views.preferenceRow("Share We Board", null, Kind.SHARE, this::share),
+                link(ABOUT, Kind.ABOUT), link(HELP, Kind.HELP));
+    }
+
+    private void indexGroup(LinearLayout content, View... rows) {
+        views.group(content, rows);
+        View group = content.getChildAt(content.getChildCount() - 1);
+        ((LinearLayout.LayoutParams) group.getLayoutParams()).bottomMargin = views.dp(28);
+    }
+
+    private View link(Section section, Kind icon) { return link(section, icon, null); }
+
+    private View link(Section section, Kind icon, String detail) {
+        return views.preferenceRow(section.title, detail, icon, () -> open.accept(section));
     }
 
     void populate(LinearLayout content, Section section) {
         switch (section) {
-            case LANGUAGES -> new SuggestionSettings(activity, views, preferences).populate(content);
+            case LANGUAGES, TOOLBAR -> new OrderSettings(activity, views, preferences, refresh)
+                    .populate(content, section == LANGUAGES);
             case PREFERENCES -> showPreferences(content);
             case THEME -> showTheme(content);
+            case RESIZE -> views.group(content, slider("Key height", ImePreferences.KEY_HEIGHT,
+                    40, 68, ImePreferences.DEFAULT_KEY_HEIGHT, " dp"));
+            case CORRECTIONS -> views.group(content,
+                    toggle("Show suggestion strip", "Show suggestions and access features", "show_suggestions", true),
+                    toggle("Auto-correction", "Correct words as you type", "auto_correct", true),
+                    toggle("Auto-capitalization", "Capitalize the first word of each sentence", "auto_caps", true));
+            case GLIDE -> views.group(content,
+                    toggle("Enable glide typing", "Slide your finger across letters to enter words", "glide_typing", true),
+                    toggle("Enable gesture delete", "Slide left from the delete key to delete words", "swipe_delete", true),
+                    toggle("Enable gesture cursor control", "Slide across the spacebar to move the cursor", "space_swipe", true));
+            case VOICE -> views.group(content, toggle("Use voice typing",
+                    "Use the device’s speech input service", "voice_typing", true));
+            case EMOJI -> views.group(content, emojiKey(), emojiSize());
+            case CLIPBOARD -> showClipboard(content);
+            case WE_BOARD -> showWeBoard(content);
+            case PAIRS -> new SuggestionSettings(activity, views, preferences).populate(content);
             case TYPING -> showTyping(content);
-            case PERSONALIZATION -> showPersonalization(content);
+            case RANKING -> showRanking(content);
+            case PRIVACY -> {
+                views.group(content, toggle("Incognito", "Ignore and pause candidate-choice history", "incognito", false));
+                views.addParagraph(content, "Your dictionary and candidate choices stay on this device. Voice typing uses the service configured on your device.");
+            }
+            case ABOUT -> showAbout(content);
+            case HELP -> {
+                views.group(content, link(TRIAL, Kind.KEYBOARD, "Enable and select We Board"),
+                        link(FORMAT, Kind.DICTIONARY, "Learn how to write and import mappings"));
+                views.addParagraph(content, "Tap the globe to switch languages. Slide across the spacebar to move the cursor. Hold a letter to insert its corner symbol or choose an accent.");
+                views.addParagraph(content, "To suggest a change, visit the project on GitHub.");
+                views.addParagraph(content, REPOSITORY + "/issues").setTextIsSelectable(true);
+            }
+            case DICTIONARY, FORMAT, TRIAL -> throw new IllegalStateException("Expected a dictionary page");
         }
     }
 
-    private void showTyping(LinearLayout content) {
-        LinearLayout typing = views.card();
-        toggle(typing, "Prefix suggestions", "Show matching completions while you type a trigger.", "prefix_matching", true);
-        toggle(typing, "Case-sensitive triggers", "Treat gal and Gal as different triggers.", "case_sensitive", false);
-        toggle(typing, "Space selects exact matches", "Use Space to accept the first exact match.", "space_selects_candidate", false);
-        toggle(typing, "Space after a candidate", "Add a space after tapping or accepting a candidate.", "append_space", false);
-        toggle(typing, "Candidate notes", "Show # comments in the expanded candidate panel.", "show_comments", true);
-        choice(typing, "Candidates in the strip", "strip_count", new String[]{"3", "4", "5", "6"}, new String[]{"3", "4", "5", "6"}, "6", true);
-        content.addView(typing, views.cardParams());
+    private void showPreferences(LinearLayout content) {
+        View numberRow = toggle("Number row", "Always show digits above the letters", ImePreferences.NUMBER_ROW, true);
+        View passwordRow = toggle("Number row for passwords", "Always show digits when entering passwords", "password_number_row", true);
+        dependsOn(passwordRow, numberRow, false);
+        views.group(content, numberRow, passwordRow, emojiKey(),
+                toggle("Language switch key", "Change languages with a dedicated key. This hides the emoji key.", "language_switch_key", true),
+                toggle("Comma key", "Show on keyboard for applicable languages", "comma_key", true),
+                toggle("Period key", "Show on keyboard for applicable languages", "period_key", true));
+        views.section(content, "Appearance");
+        views.group(content,
+                choice("Font", "font_family", new String[]{"Default", "Medium", "Serif", "Monospace"},
+                        new String[]{"sans-serif", "sans-serif-medium", "serif", "monospace"}, "sans-serif"),
+                appearanceSize("Font size", "font_size", 100, 10, "%"), emojiSize());
+        views.section(content, "Layout");
+        views.group(content,
+                toggle("Suggestion strip", "Show suggestions and access features", "show_suggestions", true),
+                choice("One-handed keyboard", "one_handed", new String[]{"Off", "Left", "Right"},
+                        new String[]{"off", "left", "right"}, "off"),
+                link(RESIZE, null), link(TOOLBAR, null));
+        views.section(content, "Shortcuts");
+        views.group(content,
+                toggle("Double-space period", "Tap twice on spacebar to add period followed by a space",
+                        ImePreferences.DOUBLE_SPACE_PERIOD, true),
+                toggle("Auto-space after punctuation", null, "auto_space", false),
+                toggle("Auto-switch after apostrophes", "Automatically switch back to the letter keyboard after an apostrophe (’)",
+                        ImePreferences.APOSTROPHE_RETURNS_TO_LETTERS, true),
+                toggle("Touch & hold keys for symbols", null, ImePreferences.SYMBOL_HINTS, true),
+                toggle("Flick keys to enter symbols", "Touch a key and pull downward to enter its hinted symbol", "flick_symbols", false),
+                choice("Flick input sensitivity", "flick_distance", new String[]{"Low", "Normal", "High"},
+                        new String[]{"24", "16", "8"}, "16"));
+        views.section(content, "Key tap");
+        View sound = toggle("Sound", "Play when tapping keys", "sound", false);
+        View volume = slider("Volume", "key_volume", -1, 100, -1, "%");
+        View vibration = toggle("Keyboard vibration", null, ImePreferences.HAPTICS, true);
+        View strength = slider("Vibration strength on keypress", ImePreferences.HAPTIC_INTENSITY,
+                0, 100, ImePreferences.DEFAULT_HAPTIC_INTENSITY, "%");
+        dependsOn(volume, sound, true);
+        dependsOn(strength, vibration, true);
+        views.group(content, sound, volume, vibration, strength,
+                toggle("Key pop-up", "Show indicator to see which key you're pressing", ImePreferences.KEY_PREVIEW, true),
+                slider("Touch & hold duration", ImePreferences.LONG_PRESS_DELAY, ImePreferences.MIN_LONG_PRESS_DELAY,
+                        ImePreferences.MAX_LONG_PRESS_DELAY, ImePreferences.MIN_LONG_PRESS_DELAY, " ms"));
+    }
+
+    private View emojiKey() {
+        return toggle("Emoji key", "Access emoji with a dedicated key. This hides the language switch key.", "emoji_key", false);
+    }
+
+    private View emojiSize() {
+        return appearanceSize("Emoji size", "emoji_size", 24, 4, " sp");
+    }
+
+    private View appearanceSize(String title, String key, int defaultSize, int step, String unit) {
+        boolean emoji = "emoji_size".equals(key);
+        LinearLayout box = views.column();
+        box.setPadding(views.dp(16), views.dp(14), views.dp(16), views.dp(16));
+        box.addView(views.text(title, 16, views.ink));
+        TextView value = views.text("", 14, views.muted);
+        box.addView(value);
+        TextView preview = views.text("😂 😘 😀 ❤️ 😭 😎 🔥 🎉", defaultSize, views.ink);
+        if (emoji) {
+            preview.setSingleLine();
+            preview.setGravity(Gravity.CENTER);
+            preview.setPadding(0, views.dp(12), 0, views.dp(6));
+            box.addView(preview);
+        }
+        LinearLayout row = views.row();
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(views.text(emoji ? "☺" : "Tᴛ", 18, views.inactive));
+        SeekBar slider = new SeekBar(activity);
+        slider.setMax(6);
+        slider.setContentDescription(title);
+        row.addView(slider, new LinearLayout.LayoutParams(0, views.dp(48), 1));
+        row.addView(views.text(emoji ? "☺" : "Tᴛ", 32, views.inactive));
+        box.addView(row);
+        View reset = views.button(emoji ? "Use default" : "Use device font size", () -> {
+            preferences.shared().edit().remove(key).apply();
+            slider.setProgress(2);
+        });
+        box.addView(reset);
+        Runnable update = () -> {
+            int size = defaultSize + (slider.getProgress() - 2) * step;
+            if (emoji) {
+                preview.setTextSize(size);
+                value.setText(R.string.settings_emoji_preview);
+            } else {
+                value.setText(valueLabel(key, size, unit));
+                value.setTextSize(14f * size / 100);
+                value.setTypeface(Typeface.create(preferences.fontFamily(), Typeface.NORMAL));
+            }
+            reset.setEnabled(size != defaultSize);
+            reset.setAlpha(reset.isEnabled() ? 1f : 0.5f);
+        };
+        slider.setProgress(2 + (preferences.integer(key, defaultSize) - defaultSize) / step);
+        update.run();
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int amount, boolean fromUser) {
+                if (fromUser) preferences.shared().edit().putInt(key, defaultSize + (amount - 2) * step).apply();
+                update.run();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+        return box;
     }
 
     private void showTheme(LinearLayout content) {
-        LinearLayout appearance = views.card();
-        choice(appearance, "Theme", ImePreferences.THEME,
-                new String[]{"Slate", "Follow system", "Light gray", "Dark gray"},
-                new String[]{ImePreferences.DEFAULT_THEME, "system", "light", "dark"}, ImePreferences.DEFAULT_THEME, false);
-        toggle(appearance, "Key borders", "Use separate rounded keys.", "key_borders", true);
-        choice(appearance, "One-handed layout", "one_handed", new String[]{"Off", "Left", "Right"}, new String[]{"off", "left", "right"}, "off", false);
-        slider(appearance, "Key height", ImePreferences.KEY_HEIGHT, 40, 68, ImePreferences.DEFAULT_KEY_HEIGHT, " dp");
-        slider(appearance, "Candidate text size", "candidate_size", 18, 36, 24, " sp");
-        content.addView(appearance, views.cardParams());
+        views.group(content, choice("Theme", ImePreferences.THEME,
+                new String[]{"Default dark", "Follow system", "Light gray", "Dark gray"},
+                new String[]{ImePreferences.DEFAULT_THEME, "system", "light", "dark"}, ImePreferences.DEFAULT_THEME),
+                toggle("Key borders", "Use separate rounded keys", "key_borders", true));
     }
 
-    private void showPreferences(LinearLayout content) {
-        LinearLayout typing = views.card();
-        toggle(typing, "Number row", "Keep digits above the letter keys.", ImePreferences.NUMBER_ROW, true);
-        toggle(typing, "Auto-capitalization", "Capitalize at the start of sentences.", "auto_caps", true);
-        content.addView(typing, views.cardParams());
-
-        views.section(content, "Shortcuts");
-        LinearLayout shortcuts = views.card();
-        toggle(shortcuts, "Double-space period", "Tap Space twice to type a period followed by a space.",
-                ImePreferences.DOUBLE_SPACE_PERIOD, true);
-        toggle(shortcuts, "Return to letters after an apostrophe", "Switch back after typing an apostrophe on the symbols page.",
-                ImePreferences.APOSTROPHE_RETURNS_TO_LETTERS, true);
-        toggle(shortcuts, "Touch and hold for symbols", "Show a shortcut in the corner of each letter key.",
-                ImePreferences.SYMBOL_HINTS, true);
-        content.addView(shortcuts, views.cardParams());
-
-        views.section(content, "Key press");
-        LinearLayout feedback = views.card();
-        toggle(feedback, "Haptic feedback", "Vibrate on key presses when the device permits it.", ImePreferences.HAPTICS, true);
-        slider(feedback, "Haptic intensity", ImePreferences.HAPTIC_INTENSITY, 0, 100,
-                ImePreferences.DEFAULT_HAPTIC_INTENSITY, "%");
-        toggle(feedback, "Sound", "Play a soft key-click sound.", "sound", false);
-        toggle(feedback, "Key pop-up", "Preview the character under your finger.", ImePreferences.KEY_PREVIEW, true);
-        slider(feedback, "Long-press delay", ImePreferences.LONG_PRESS_DELAY,
-                ImePreferences.MIN_LONG_PRESS_DELAY, ImePreferences.MAX_LONG_PRESS_DELAY,
-                ImePreferences.MIN_LONG_PRESS_DELAY, " ms");
-        content.addView(feedback, views.cardParams());
+    private void showClipboard(LinearLayout content) {
+        views.group(content, toggle("Clipboard", "Paste or pin text from the clipboard", "clipboard_enabled", true),
+                views.preferenceRow("Remove pinned text", null, null, () ->
+                        new AlertDialog.Builder(activity).setTitle("Remove pinned text?")
+                                .setNegativeButton("Cancel", null)
+                                .setPositiveButton("Remove", (dialog, which) ->
+                                        preferences.shared().edit().remove("pinned_clip").apply()).show()));
     }
 
-    private void showPersonalization(LinearLayout content) {
-        LinearLayout privacy = views.card();
-        toggle(privacy, "Learn candidate choices", "Move your frequently chosen mappings toward the front. Counts stay on this device.", "learn_usage", true);
-        toggle(privacy, "Incognito", "Ignore and stop updating candidate-choice history.", "incognito", false);
-        privacy.addView(views.button("Clear learned ranking", () -> new AlertDialog.Builder(activity)
-                .setTitle("Reset candidate ranking?").setMessage("Candidate ordering returns to file order.")
-                .setNegativeButton("Cancel", null).setPositiveButton("Reset", (dialog, which) -> {
-                    clearUsage.run();
-                }).show()));
-        content.addView(privacy, views.cardParams());
-        TextView note = views.text("Your text and dictionary are processed on this device.", 13, views.muted);
-        note.setPadding(views.dp(4), views.dp(8), views.dp(4), views.dp(20));
-        content.addView(note);
+    private void showWeBoard(LinearLayout content) {
+        views.group(content, toggle("Use We Board suggestions",
+                "Type an English keyboard trigger like sky for 𒀭 or alpha for α", ImePreferences.WE_BOARD, false));
+        views.section(content, "Mappings");
+        views.group(content, link(DICTIONARY, Kind.DICTIONARY, "Search, edit, import and export mappings"),
+                link(PAIRS, Kind.GLOBE), link(TYPING, Kind.PREFERENCES), link(RANKING, Kind.PRIVACY));
+        views.section(content, "Learn the goddamn alphabet");
+        views.group(content, link(TRIAL, Kind.KEYBOARD, "Choose keyboard or look up a trigger"),
+                link(FORMAT, Kind.HELP, "Examples and built-in words"));
     }
 
-    private void toggle(LinearLayout container, String title, String description, String key, boolean fallback) {
-        LinearLayout line = views.row();
-        line.setGravity(Gravity.CENTER_VERTICAL);
-        line.setMinimumHeight(views.dp(56));
-        line.setPadding(0, views.dp(8), 0, views.dp(8));
-        LinearLayout words = views.column();
-        words.addView(views.text(title, 15, views.ink));
-        TextView note = views.text(description, 12, views.muted);
-        note.setPadding(0, views.dp(3), views.dp(10), 0);
-        words.addView(note);
-        line.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        Switch control = new Switch(activity);
+    private void showTyping(LinearLayout content) {
+        views.group(content,
+                toggle("Prefix suggestions", "Show completions while you type a trigger", "prefix_matching", true),
+                toggle("Case-sensitive triggers", "Treat gal and Gal as different triggers", "case_sensitive", false),
+                toggle("Space selects exact matches", "Use Space to accept the first exact match", "space_selects_candidate", false),
+                toggle("Space after a candidate", "Add a space after choosing a candidate", "append_space", false),
+                toggle("Candidate notes", "Show # comments in the expanded panel", "show_comments", true),
+                slider("Candidates in the strip", "strip_count", 3, 6, 6, ""),
+                slider("Candidate text size", "candidate_size", 18, 36, 24, " sp"));
+    }
+
+    private void showRanking(LinearLayout content) {
+        views.group(content, toggle("Learn candidate choices",
+                        "Move frequently chosen mappings toward the front", "learn_usage", true),
+                toggle("Incognito", "Ignore and pause candidate-choice history", "incognito", false),
+                views.preferenceRow("Clear learned ranking", null, null, () -> new AlertDialog.Builder(activity)
+                        .setTitle("Reset candidate ranking?").setMessage("Candidate ordering returns to file order.")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Reset", (dialog, which) -> clearUsage.run()).show()));
+    }
+
+    private static final String REPOSITORY = "https://github.com/new-human-shell/the-we-board";
+
+    private void share() {
+        Intent intent = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, activity.getString(R.string.app_name) + "\n" + REPOSITORY);
+        activity.startActivity(Intent.createChooser(intent, "Share We Board"));
+    }
+
+    private void showAbout(LinearLayout content) {
+        String version = "";
+        try { version = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName; }
+        catch (PackageManager.NameNotFoundException ignored) { }
+        views.group(content, views.preferenceRow(activity.getString(R.string.app_name), version, Kind.KEYBOARD, null));
+        views.addParagraph(content, REPOSITORY).setTextIsSelectable(true);
+    }
+
+    private final List<PreferenceSwitch> switches = new ArrayList<>();
+
+    private LinearLayout toggle(String title, String detail, String key, boolean fallback) {
+        PreferenceSwitch control = new PreferenceSwitch(activity, views);
         control.setContentDescription(title);
+        control.setTag(key);
         control.setChecked(preferences.bool(key, fallback));
-        control.setThumbTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}},
-                new int[]{views.accent, views.muted}));
-        control.setOnCheckedChangeListener((button, checked) -> preferences.shared().edit().putBoolean(key, checked).apply());
-        line.addView(control);
-        line.setOnClickListener(view -> control.setChecked(!control.isChecked()));
-        container.addView(line);
+        switches.add(control);
+        control.setOnCheckedChangeListener((button, checked) -> {
+            SharedPreferences.Editor editor = preferences.shared().edit().putBoolean(key, checked);
+            if (checked && ("emoji_key".equals(key) || "language_switch_key".equals(key))) {
+                String other = "emoji_key".equals(key) ? "language_switch_key" : "emoji_key";
+                editor.putBoolean(other, false);
+                for (PreferenceSwitch row : switches) if (other.equals(row.getTag())) row.setChecked(false);
+            }
+            editor.apply();
+        });
+        LinearLayout row = views.preferenceRow(title, detail, null, control::toggle);
+        row.addView(control);
+        return row;
     }
 
-    private void choice(LinearLayout container, String title, String key, String[] labels, String[] values, String fallback, boolean integer) {
-        String selected = integer ? Integer.toString(preferences.integer(key, Integer.parseInt(fallback))) : preferences.string(key, fallback);
+    private void dependsOn(View child, View parent, boolean whenChecked) {
+        PreferenceSwitch control = (PreferenceSwitch) ((LinearLayout) parent).getChildAt(1);
+        Runnable update = () -> {
+            child.setEnabled(control.isChecked() == whenChecked);
+            child.setAlpha(child.isEnabled() ? 1f : 0.38f);
+            if (child instanceof ViewGroup group)
+                for (int i = 0; i < group.getChildCount(); i++) group.getChildAt(i).setEnabled(child.isEnabled());
+        };
+        control.setOnClickListener(view -> update.run());
+        parent.setOnClickListener(view -> control.performClick());
+        update.run();
+    }
+
+    private View choice(String title, String key, String[] labels, String[] values, String fallback) {
+        String selected = preferences.string(key, fallback);
         int chosen = 0;
         for (int i = 0; i < values.length; i++) if (values[i].equals(selected)) chosen = i;
         final int current = chosen;
-        container.addView(views.preferenceRow(title, labels[current], null, () -> new AlertDialog.Builder(activity)
+        return views.preferenceRow(title, labels[current], null, () -> new AlertDialog.Builder(activity)
                 .setTitle(title).setSingleChoiceItems(labels, current, (dialog, which) -> {
-            if (integer) preferences.shared().edit().putInt(key, Integer.parseInt(values[which])).apply();
-            else preferences.shared().edit().putString(key, values[which]).apply();
-            dialog.dismiss();
-            if (ImePreferences.THEME.equals(key)) activity.recreate(); else refresh.run();
-        }).setNegativeButton("Cancel", null).show()));
+                    preferences.shared().edit().putString(key, values[which]).apply();
+                    dialog.dismiss();
+                    if (ImePreferences.THEME.equals(key)) activity.recreate(); else refresh.run();
+                }).setNegativeButton("Cancel", null).show());
     }
 
-    private void slider(LinearLayout container, String title, String key, int minimum, int maximum, int fallback, String unit) {
-        int initialValue = Math.max(minimum, Math.min(maximum, preferences.integer(key, fallback)));
-        TextView label = views.text(activity.getString(R.string.settings_slider_value, title,
-                initialValue, unit), 15, views.ink);
-        label.setPadding(0, views.dp(12), 0, views.dp(4));
-        container.addView(label);
-        SeekBar slider = new SeekBar(activity);
-        slider.setMax(maximum - minimum);
-        slider.setProgress(initialValue - minimum);
-        slider.setProgressTintList(android.content.res.ColorStateList.valueOf(views.accent));
-        slider.setThumbTintList(android.content.res.ColorStateList.valueOf(views.accent));
-        slider.setContentDescription(title);
-        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
-                label.setText(activity.getString(R.string.settings_slider_value, title, value + minimum, unit));
-                if (fromUser) preferences.shared().edit().putInt(key, value + minimum).apply();
-            }
-            @Override public void onStartTrackingTouch(SeekBar bar) { }
-            @Override public void onStopTrackingTouch(SeekBar bar) {
-                preferences.shared().edit().putInt(key, bar.getProgress() + minimum).apply();
-            }
+    private View slider(String title, String key, int min, int max, int fallback, String unit) {
+        int initial = Math.max(min, Math.min(max, preferences.integer(key, fallback)));
+        String value = valueLabel(key, initial, unit);
+        return views.preferenceRow(title, value, null, () -> {
+            LinearLayout content = views.column();
+            content.setPadding(views.dp(20), views.dp(12), views.dp(20), views.dp(8));
+            TextView label = views.text(value, 16, views.ink);
+            content.addView(label);
+            SeekBar bar = new SeekBar(activity);
+            bar.setMax(max - min);
+            bar.setProgress(initial - min);
+            bar.setContentDescription(title);
+            bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(SeekBar slider, int amount, boolean fromUser) {
+                    label.setText(valueLabel(key, amount + min, unit));
+                }
+                @Override public void onStartTrackingTouch(SeekBar slider) { }
+                @Override public void onStopTrackingTouch(SeekBar slider) { }
+            });
+            content.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, views.dp(48)));
+            new AlertDialog.Builder(activity).setTitle(title).setView(content)
+                    .setNegativeButton("Cancel", null)
+                    .setNeutralButton("Default", (dialog, which) -> {
+                        preferences.shared().edit().remove(key).apply();
+                        refresh.run();
+                    }).setPositiveButton("OK", (dialog, which) -> {
+                        preferences.shared().edit().putInt(key, bar.getProgress() + min).apply();
+                        refresh.run();
+                    }).show();
         });
-        container.addView(slider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, views.dp(44)));
     }
 
+    private String valueLabel(String key, int value, String unit) {
+        if (("key_volume".equals(key) && value < 0)
+                || (ImePreferences.HAPTIC_INTENSITY.equals(key) && value == ImePreferences.DEFAULT_HAPTIC_INTENSITY))
+            return "System default";
+        if ("font_size".equals(key) && value == 100) return "Same as device";
+        return activity.getString(R.string.settings_slider_value, value, unit);
+    }
 }

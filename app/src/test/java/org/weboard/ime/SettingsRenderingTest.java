@@ -5,18 +5,24 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+import android.content.Intent;
+import android.content.res.XmlResourceParser;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.InputMethodSubtype;
 import android.widget.CheckBox;
+import android.widget.EditText;
 import android.widget.TextView;
 
 import org.weboard.core.SuggestionLanguages;
 import org.weboard.core.SuggestionLanguages.Input;
 import org.weboard.core.SuggestionLanguages.Output;
 import org.weboard.ime.data.ImePreferences;
+import org.weboard.ime.data.Layouts;
+import org.weboard.ime.data.Toolbar;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -30,7 +36,10 @@ import org.robolectric.annotation.GraphicsMode;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -45,8 +54,10 @@ public class SettingsRenderingTest {
             SettingsActivity activity = controller.get();
             settle(activity);
             View root = content(activity);
+            openSection(root, "We Board");
+            openSection(root, "Dictionary");
+            settle(activity);
             measure(root);
-            assertNotNull(findText(root, "We Board: Learn the goddamn alphabet"));
             assertNotNull(findText(root, "Import"));
             assertNotNull(findText(root, "Export"));
             assertNotNull(findText(root, "person"));
@@ -59,28 +70,123 @@ public class SettingsRenderingTest {
             SettingsActivity activity = controller.get();
             settle(activity);
             View root = content(activity);
-            View tab = findText(root, "Settings");
-            assertNotNull(tab);
-            assertTrue(tab.performClick());
-            settle(activity);
             measure(root);
-            assertNotNull(findText(root, "Suggestion languages"));
-            assertNotNull(findText(root, "Theme & layout"));
+            assertNotNull(findText(root, "We Board settings"));
+            assertNotNull(findText(root, "Languages"));
+            assertNotNull(findText(root, "Theme"));
+            assertNotNull(findText(root, "We Board"));
+            assertTrue(findText(root, "Suggestion languages") == null);
+            assertTrue(findText(root, "Import") == null);
             render(root, "weboard-settings.png");
 
             openSection(root, "Preferences");
-            assertNotNull(findText(root, "Long-press delay · 150 ms"));
-            assertNotNull(findText(root, "Touch and hold for symbols"));
+            assertNotNull(findText(root, "Touch & hold duration"));
+            assertNotNull(findText(root, "150 ms"));
+            assertNotNull(findText(root, "Touch & hold keys for symbols"));
+            measure(root);
+            render(root, "weboard-preferences.png");
+            ImePreferences preferences = new ImePreferences(activity);
+            assertTrue(preferences.languageSwitchKey());
+            openSection(root, "Emoji key");
+            assertTrue(preferences.emojiKey());
+            assertFalse(preferences.languageSwitchKey());
+            openSection(root, "Language switch key");
+            assertFalse(preferences.emojiKey());
+            assertTrue(preferences.languageSwitchKey());
             activity.onBackPressed();
+            openSection(root, "We Board");
+            assertFalse(preferences.weBoardEnabled());
+            openSection(root, "Use We Board suggestions");
+            assertTrue(preferences.weBoardEnabled());
             openSection(root, "Typing & candidates");
             assertNotNull(findText(root, "Prefix suggestions"));
             assertNotNull(findText(root, "Space selects exact matches"));
             activity.onBackPressed();
-            openSection(root, "Theme & layout");
+            assertNotNull(findText(root, "Suggestion languages"));
+            activity.onBackPressed();
+            openSection(root, "Theme");
             assertNotNull(findText(root, "Dark gray"));
             assertNotNull(findText(root, "Key borders"));
             measure(root);
             render(root, "weboard-theme.png");
+        }
+    }
+
+    @Test public void trialTurnsOnEnglishMappingsAndPreservesTheEditorAcrossSettings() throws Exception {
+        try (ActivityController<SettingsActivity> controller = start("dark")) {
+            SettingsActivity activity = controller.get();
+            ImePreferences prefs = new ImePreferences(activity);
+            prefs.shared().edit().putString(ImePreferences.ENABLED_LAYOUTS, "el-GR").commit();
+            View root = content(activity);
+            openSection(root, "We Board");
+            openSection(root, "Try it");
+            settle(activity);
+            measure(root);
+            openSection(root, "Enable suggestions in English");
+            assertTrue(prefs.weBoardEnabled());
+            assertEquals(Arrays.asList("el-GR", "en-US"), prefs.enabledLayouts());
+            assertEquals("en-US", prefs.activeLayout());
+            EditText editor = (EditText) root.findFocus();
+            assertNotNull(editor);
+            editor.setText("sky");
+            editor.setSelection(2);
+            activity.onNewIntent(new Intent().putExtra(SettingsActivity.OPEN_SETTINGS, true));
+            controller.pause().resume();
+            assertEquals(editor, root.findFocus());
+            assertEquals("sky", editor.getText().toString());
+            assertEquals(2, editor.getSelectionStart());
+        }
+    }
+
+    @Test public void settingsAndAndroidUseTheSameOrderedSubtypes() throws Exception {
+        String ns = "http://schemas.android.com/apk/res/android";
+        var app = RuntimeEnvironment.getApplication();
+        try (XmlResourceParser xml = app.getResources().getXml(R.xml.input_method)) {
+            List<String> ids = new ArrayList<>();
+            Set<Integer> subtypeIds = new HashSet<>();
+            while (xml.next() != XmlResourceParser.END_DOCUMENT) {
+                if (xml.getEventType() != XmlResourceParser.START_TAG || !"subtype".equals(xml.getName())) continue;
+                int subtype = xml.getAttributeIntValue(ns, "subtypeId", 0);
+                assertTrue(subtype != 0 && subtypeIds.add(subtype));
+                String extra = xml.getAttributeValue(ns, "imeSubtypeExtraValue");
+                String id = Layouts.fromSubtype(new InputMethodSubtype.InputMethodSubtypeBuilder()
+                        .setSubtypeId(subtype).setSubtypeExtraValue(extra).build());
+                assertNotNull(id);
+                assertEquals(Layouts.name(id), app.getString(xml.getAttributeResourceValue(ns, "label", 0)));
+                ids.add(id);
+            }
+            assertEquals(Arrays.asList("en-US", "iw-IL", "el-GR", "ru-RU", "mul-chart", "zh-CN",
+                    "ja-JP", "ko-KR", "zh-HK", "zh-TW", "mul-qwerty", "te-IN"), ids);
+            assertEquals(ids, Layouts.ALL);
+        }
+    }
+
+    @Test public void settingsPersistOrderHandleObsoleteIdsAndKeepAllTools() throws Exception {
+        try (ActivityController<SettingsActivity> controller = start("dark")) {
+            SettingsActivity activity = controller.get();
+            View root = content(activity);
+            ImePreferences prefs = new ImePreferences(activity);
+            assertEquals(Layouts.ALL, prefs.enabledLayouts());
+            assertEquals("en-US", prefs.activeLayout());
+            openSection(root, "Languages");
+            measure(root);
+            render(root, "weboard-languages.png");
+            openSection(root, "↓");
+            assertEquals("iw-IL", prefs.enabledLayouts().get(0));
+            prefs.setActiveLayout("mul-chart");
+            assertEquals("mul-chart", new ImePreferences(activity).activeLayout());
+            prefs.shared().edit().putString(ImePreferences.ENABLED_LAYOUTS, "gone,te-IN,te-IN,en-US").commit();
+            assertEquals(Arrays.asList("te-IN", "en-US"), prefs.enabledLayouts());
+            assertEquals("te-IN", prefs.activeLayout());
+            prefs.shared().edit().putString(ImePreferences.ENABLED_LAYOUTS, "gone").commit();
+            assertEquals(Layouts.ALL, prefs.enabledLayouts());
+            activity.onBackPressed();
+            openSection(root, "Preferences");
+            openSection(root, "Toolbar");
+            openSection(root, "↓");
+            assertEquals("translate", prefs.toolbarOrder().get(0));
+            assertEquals(Toolbar.ALL.size(), prefs.toolbarOrder().size());
+            assertTrue(prefs.toolbarOrder().containsAll(Toolbar.ALL));
         }
     }
 
@@ -89,7 +195,7 @@ public class SettingsRenderingTest {
             SettingsActivity activity = controller.get();
             settle(activity);
             View root = content(activity);
-            assertTrue(findText(root, "Settings").performClick());
+            openSection(root, "We Board");
             openSection(root, "Suggestion languages");
             measure(root);
             CheckBox cell = findToggle(root, "Mandarin Pinyin to Cuneiform");
@@ -125,7 +231,7 @@ public class SettingsRenderingTest {
             SettingsActivity activity = controller.get();
             settle(activity);
             View root = content(activity);
-            assertTrue(findText(root, "Settings").performClick());
+            openSection(root, "We Board");
             openSection(root, "Suggestion languages");
             CheckBox hanzi = findToggle(root, "ASCII to Hanzi");
             CheckBox kanji = findToggle(root, "ASCII to Kanji");

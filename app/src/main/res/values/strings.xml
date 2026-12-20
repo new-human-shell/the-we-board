@@ -2,4 +2,5 @@
 <resources>
     <string name="app_name">We Board: Learn the goddamn alphabet</string>
     <string name="keyboard_name">We Board</string>
+    <string name="private_field">Private field</string>
 </resources>

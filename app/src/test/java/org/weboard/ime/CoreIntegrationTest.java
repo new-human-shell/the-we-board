@@ -219,6 +219,7 @@ public class CoreIntegrationTest {
     }
 
     @Test public void stripAndExpandedCardsSelectTheExactOutputWithoutItsComment() {
+        preferences.shared().edit().putBoolean(ImePreferences.WE_BOARD, true).apply();
         RecordingListener listener = new RecordingListener();
         KeyboardPanel panel = new KeyboardPanel(application, listener);
         List<Candidate> candidates = new CandidateEngine(DictionaryRepository.get(application).snapshot())
@@ -245,6 +246,7 @@ public class CoreIntegrationTest {
     }
 
     @Test public void expandedPanelScrollsToTheLastCandidate() {
+        preferences.shared().edit().putBoolean(ImePreferences.WE_BOARD, true).apply();
         RecordingListener listener = new RecordingListener();
         KeyboardPanel panel = new KeyboardPanel(application, listener);
         List<Candidate> candidates = new ArrayList<>();
@@ -292,6 +294,7 @@ public class CoreIntegrationTest {
     }
 
     @Test public void unmatchedReadingsKeepTheirRawTextAndPrivateFieldsHideTheCandidateUi() {
+        preferences.shared().edit().putBoolean(ImePreferences.WE_BOARD, true).apply();
         RecordingListener listener = new RecordingListener();
         KeyboardPanel panel = new KeyboardPanel(application, listener);
         panel.setCandidates("missing", Collections.emptyList());
@@ -327,6 +330,7 @@ public class CoreIntegrationTest {
     }
 
     @Test public void themeAndAppearancePreferencesAreAppliedToTheActualKeyboardViews() {
+        preferences.shared().edit().putBoolean(ImePreferences.WE_BOARD, true).apply();
         preferences.shared().edit().putString("theme", "light").commit();
         KeyboardPanel panel = new KeyboardPanel(application, new RecordingListener());
         int lightColor = ((ColorDrawable) panel.getBackground()).getColor();
@@ -485,7 +489,33 @@ public class CoreIntegrationTest {
         }
     }
 
-    private static final class RecordingListener implements KeyboardPanel.Listener {
+    @Test public void globeVisitsAllPhoneLayoutsAndTheActualKeysEmitTheirLabels() {
+        RecordingListener listener = new RecordingListener() {
+            @Override public void onLayout(String id) { preferences.setActiveLayout(id); }
+        };
+        KeyboardPanel panel = new KeyboardPanel(application, listener);
+        String[] samples = {"q", "ק", "ς", "й", "ʔ", "q", "q", "ㅂ", "q", "q", "ɡ", "క"};
+        StringBuilder expected = new StringBuilder();
+        assertFalse(preferences.weBoardEnabled());
+        assertEquals(samples.length, preferences.enabledLayouts().size());
+        for (String sample : samples) {
+            panel.reloadPreferences();
+            layout(panel);
+            Set<String> labels = new HashSet<>();
+            collectText(panel, labels);
+            assertTrue(labels.contains(org.weboard.ime.data.Layouts.label(preferences.activeLayout())));
+            ArrayList<View> matches = new ArrayList<>();
+            panel.findViewsWithText(matches, sample, View.FIND_VIEWS_WITH_TEXT);
+            View key = matches.stream().filter(v -> sample.equals(v.getTag())).findFirst().orElseThrow();
+            key.performClick();
+            expected.append(sample);
+            assertEquals(expected.toString(), listener.literalText);
+            requireDescription(panel, "Switch keyboard. Hold to choose a keyboard").performClick();
+        }
+        assertEquals("en-US", preferences.activeLayout());
+    }
+
+    private static class RecordingListener implements KeyboardPanel.Listener {
         Candidate lastCandidate;
         int candidateSelections;
         int rawSelections;

@@ -49,11 +49,11 @@ public class KeyboardRenderingTest {
         KeyboardPanel panel = new KeyboardPanel(activity, new NoOpListener());
         activity.setContentView(panel);
         panel.setShiftState(1);
-        render(panel, "weboard-slate.png", "1", "0", "Q", "A", "Z", "?123", ",", ".", "We Board");
+        render(panel, "weboard-slate.png", "1", "0", "Q", "A", "Z", "?123", ",", ".", "English");
         int height = panel.getMeasuredHeight();
         panel.setReading("woman");
         assertTrue(findDescription(panel, "Keyboard tools").performClick());
-        render(panel, "weboard-tools.png", "Emoji", "Paste", "Incognito", "Theme & layout", "Settings", "Hide keyboard");
+        render(panel, "weboard-tools.png", "GIF", "Sticker", "Emoji", "Theme", "Text editing", "Resize");
         assertEquals(height, panel.getMeasuredHeight());
         assertTrue(findDescription(panel, "Close keyboard tools").performClick());
         assertNotNull(findDescription(panel, "Keep typed text woman"));
@@ -81,7 +81,7 @@ public class KeyboardRenderingTest {
         assertTrue(expand.performClick());
         assertTrue(panel.isExpanded());
         assertNotNull(findDescription(panel, "Collapse suggestions"));
-        render(panel, "weboard-expanded.png", "ABC", "We Board", "人", "𒈗", "仁", "任");
+        render(panel, "weboard-expanded.png", "ABC", "English", "人", "𒈗", "仁", "任");
         activity.finish();
     }
 
@@ -108,7 +108,7 @@ public class KeyboardRenderingTest {
         assertEquals(4, candidates.size());
         assertNotNull(findDescription(panel, "Expand all 4 suggestions"));
         assertNotNull(findDescriptionStartingWith(panel, "𒃲𒊩, woman"));
-        List<String> labels = new ArrayList<>(List.of("?123", "We Board", ",", ".", "女", "𒊩", "𒃲𒊩"));
+        List<String> labels = new ArrayList<>(List.of("?123", "English", ",", ".", "女", "𒊩", "𒃲𒊩"));
         for (char letter : "abcdefghijklmnopqrstuvwxyz".toCharArray()) labels.add(String.valueOf(letter));
         render(panel, filename, labels.toArray(String[]::new));
         assertEquals("Two-sign suggestions fit in the strip", 0,
@@ -119,6 +119,7 @@ public class KeyboardRenderingTest {
     private Activity activity(String theme) {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         new ImePreferences(activity).shared().edit().clear().putString("theme", theme)
+                .putBoolean(ImePreferences.WE_BOARD, theme != null)
                 .putBoolean("haptics", false).commit();
         return activity;
     }

@@ -6,11 +6,20 @@ import android.content.res.Configuration;
 
 import org.weboard.core.SuggestionLanguages;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+
 /** One preference contract shared by the keyboard and its settings activity. */
 public final class ImePreferences {
     public static final String DISABLED_LANGUAGE_PAIRS = "disabled_language_pairs";
     public static final String HAPTICS = "haptics";
     public static final String HAPTIC_INTENSITY = "haptic_intensity";
+    public static final String ENABLED_LAYOUTS = "enabled_layouts";
+    public static final String ACTIVE_LAYOUT = "active_layout";
+    public static final String TOOLBAR_ORDER = "toolbar_order";
+    public static final String WE_BOARD = "we_board";
     public static final String THEME = "theme";
     public static final String DEFAULT_THEME = "slate";
     public static final String NUMBER_ROW = "number_row";
@@ -40,8 +49,62 @@ public final class ImePreferences {
         return DEFAULT_THEME.equals(theme) || "dark".equals(theme) || (!"light".equals(theme)
                 && (configuration.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES);
     }
+    public List<String> enabledLayouts() {
+        return order(ENABLED_LAYOUTS, Layouts.ALL, false);
+    }
+
+    public String activeLayout() {
+        List<String> enabled = enabledLayouts();
+        String active = string(ACTIVE_LAYOUT, enabled.get(0));
+        return enabled.contains(active) ? active : enabled.get(0);
+    }
+
+    public void setActiveLayout(String id) {
+        if (enabledLayouts().contains(id)) preferences.edit().putString(ACTIVE_LAYOUT, id).apply();
+    }
+
+    public List<String> toolbarOrder() {
+        return order(TOOLBAR_ORDER, Toolbar.ALL, true);
+    }
+
+    // Layouts may be disabled. Tools can be rearranged but must always be reachable.
+    private List<String> order(String key, List<String> all, boolean includeMissing) {
+        String saved = string(key, "");
+        if (saved.isEmpty()) return all;
+        LinkedHashSet<String> items = new LinkedHashSet<>();
+        for (String id : saved.split(",")) if (all.contains(id)) items.add(id);
+        if (items.isEmpty()) return all;
+        if (includeMissing) items.addAll(all);
+        return Collections.unmodifiableList(new ArrayList<>(items));
+    }
+
+    public boolean weBoardEnabled() { return bool(WE_BOARD, false); }
+    public boolean showSuggestions() { return bool("show_suggestions", true); }
+    public boolean spaceSwipe() { return bool("space_swipe", true); }
+    public boolean autoCorrect() { return bool("auto_correct", true); }
+    public boolean glideTyping() { return bool("glide_typing", true); }
+    public boolean swipeDelete() { return bool("swipe_delete", true); }
+    public boolean popupOnPress() { return keyPreview(); }
+    public boolean languageSwitchKey() { return bool("language_switch_key", true); }
+    public boolean emojiKey() { return !languageSwitchKey() && bool("emoji_key", false); }
+    public boolean commaKey() { return bool("comma_key", true); }
+    public boolean periodKey() { return bool("period_key", true); }
+    public boolean flickSymbols() { return bool("flick_symbols", false); }
+    public boolean autoSpace() { return bool("auto_space", false); }
+    public boolean voiceTyping() { return bool("voice_typing", true); }
+    public boolean clipboardEnabled() { return bool("clipboard_enabled", true); }
+    public float fontScale() { return integer("font_size", 100) / 100f; }
+    public String fontFamily() { return string("font_family", "sans-serif"); }
+    public int flickDistance() { return Integer.parseInt(string("flick_distance", "16")); }
+    public int emojiSize() { return integer("emoji_size", 24); }
+    public float keyVolume() {
+        int level = integer("key_volume", -1);
+        return level < 0 ? -1f : level / 100f;
+    }
+
     public boolean keyBorders() { return bool("key_borders", true); }
     public boolean numberRow() { return bool(NUMBER_ROW, true); }
+    public boolean passwordNumberRow() { return numberRow() || bool("password_number_row", true); }
     public boolean symbolHints() { return bool(SYMBOL_HINTS, true); }
     public boolean keyPreview() { return bool(KEY_PREVIEW, true); }
     public boolean apostropheReturnsToLetters() { return bool(APOSTROPHE_RETURNS_TO_LETTERS, true); }
