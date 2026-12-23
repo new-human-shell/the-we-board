@@ -19,6 +19,11 @@ final class SettingsViews {
     private final Context context;
     final int background, surface, ink, muted, accent, accentSoft, icon, checkedThumb, inactive;
     private final int border;
+    private java.util.Map<String, org.json.JSONObject> labels = java.util.Collections.emptyMap();
+
+    void refreshLabels(java.util.function.BooleanSupplier connected) {
+        labels = org.weboard.ime.data.KeyboardTools.labels(context, connected);
+    }
 
     SettingsViews(Context context, boolean dark) {
         this.context = context;
@@ -94,9 +99,19 @@ final class SettingsViews {
         }
         LinearLayout words = column();
         words.setPaddingRelative(0, 0, dp(8), 0);
-        words.addView(text(title, 16, ink));
+        org.json.JSONObject style = kind == null ? null : labels.get(kind.name().toLowerCase(java.util.Locale.ROOT));
+        int size = 16, subSize = 14, color = ink, subColor = muted;
+        if (style != null) {
+            title = style.optString("title", title);
+            detail = style.optString("subtitle", detail);
+            size = style.optInt("size", size);
+            subSize = style.optInt("subtitleSize", subSize);
+            if (style.has("color")) color = Color.parseColor(style.optString("color"));
+            if (style.has("subtitleColor")) subColor = Color.parseColor(style.optString("subtitleColor"));
+        }
+        words.addView(text(title, size, color));
         if (detail != null && !detail.isEmpty()) {
-            TextView description = text(detail, 14, muted);
+            TextView description = text(detail, subSize, subColor);
             if (kind == SettingsIcon.Kind.GLOBE) {
                 description.setMaxLines(2);
                 description.setEllipsize(TextUtils.TruncateAt.END);

@@ -66,6 +66,7 @@ final class KeyboardSettings {
     }
 
     void showIndex(LinearLayout content, boolean enabled) {
+        views.refreshLabels(() -> app.optagent.SettingsAdapter.connected(activity));
         if (!enabled) indexGroup(content, link(TRIAL, Kind.KEYBOARD, "Enable and select We Board"));
         List<String> languages = new ArrayList<>();
         for (String id : preferences.enabledLayouts()) languages.add(Layouts.name(id));

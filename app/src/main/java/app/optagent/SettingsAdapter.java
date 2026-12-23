@@ -11,12 +11,18 @@ import org.weboard.ime.data.KeyboardTools;
 public final class SettingsAdapter {
     private SettingsAdapter() {}
 
+    public static boolean connected(Context context) {
+        return ChatAssistant.connected(context);
+    }
+
     public static String read(Context context) throws JSONException {
         ImePreferences prefs = ImePreferences.forTyping(context);
         String symbols = prefs.toolSymbols();
+        int count = symbols.codePointCount(0, symbols.length());
+        for (var row : prefs.toolRows()) count += row.size();
         return new JSONObject().put("height", prefs.keyHeight())
                 .put("typeSize", Math.round(prefs.fontScale() * 100))
-                .put("extraKeys", symbols.codePointCount(0, symbols.length()))
+                .put("extraKeys", count)
                 .put("longPress", prefs.longPressDelay())
                 .put("suggestions", prefs.stripCount()).toString();
     }

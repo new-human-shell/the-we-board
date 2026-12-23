@@ -58,6 +58,10 @@ public final class ImePreferences {
     public String string(String key, String fallback) {
         return tools.get(key) instanceof String value ? value : preferences.getString(key, fallback);
     }
+    @SuppressWarnings("unchecked")
+    public List<List<KeyboardTools.Shortcut>> toolRows() {
+        return (List<List<KeyboardTools.Shortcut>>) tools.getOrDefault("tool_rows", Collections.emptyList());
+    }
     public String toolSymbols() { return (String) tools.getOrDefault("tool_symbols", ""); }
     public String toolAccent() { return (String) tools.getOrDefault("tool_accent", ""); }
     public int toolRadius() { return (int) tools.getOrDefault("tool_radius", 6); }

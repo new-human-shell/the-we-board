@@ -78,10 +78,25 @@ Review and apply the proposed tool, then open any normal text field. Disable
 or remove the tool to restore the previous configuration. Regular settings
 and exported keyboard profiles remain independent of tool overrides.
 
-The symbols row accepts up to ten individual visible Unicode characters.
-Each button types its own label using the existing input path. The row is
-hidden on private fields and numeric or phone layouts. Font availability
-depends on the device. The app can also change colors, key shape, sizing,
+Try “Add a key labelled Hello that types Hello there! and a second row
+with 👨‍👩‍👧 and ❤️. After connecting, rename Connect agent to Workshop,
+with Talk to my agent in smaller text underneath.” The preview shows each
+label and its literal output before applying. The keyboard keeps the last
+three shortcut rows with at most ten keys per row. Labels can include up
+to 12 Unicode code points and outputs up to 100. Keys can set relative
+width, foreground and background. Older symbol strips remain independent.
+Custom keys disappear in private, numeric and phone fields. Glyph support
+depends on the device. Only a tap commits shortcut text, with no command
+execution, automatic send, or clipboard access.
+
+Use Edit on an installed snippet to revise it. Later title, subtitle, color
+and size changes combine by setting and connection state. Return to
+Settings to see the native buttons. Each change is checked against local
+storage. Undo, reorder, toggle and export are available inside the editor.
+Exported snippets include saved shortcuts and tool values, so keep them
+private. Sign in separately on a new phone.
+
+The app can also change colors, key shape, sizing,
 hold delay and selected correction and gesture settings. Tool definitions
 are data. They cannot run arbitrary Java, HTML or JavaScript.
 

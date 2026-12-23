@@ -45,6 +45,90 @@ import java.util.Set;
 @Config(sdk = 35, qualifiers = "w412dp-h915dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class KeyboardRenderingTest {
+    @Test public void agentModelReplyPersists() throws Exception {
+        Activity activity = activity(null);
+        // Captured reply to a two-row shortcut and connected-button request.
+        String response = """
+            {"title":"Keyboard shortcuts and Key wizard","place":"home","options":{"rows":[[{"label":"Hi","text":"Hello there!"},"🐇"],["←","→"]],"ui":[{"target":"agent","when":"connected","title":"Key wizard","size":24,"subtitle":"Talk","subtitleSize":12}]},"blocks":[]}
+            """;
+        String options = new org.json.JSONObject(response).getJSONObject("options").toString();
+        assertTrue(app.optagent.SettingsAdapter.apply(activity, options));
+        StringBuilder typed = new StringBuilder();
+        KeyboardPanel panel = new KeyboardPanel(activity, new NoOpListener() {
+            @Override public void onShortcut(String text) { typed.append(text); }
+        });
+        activity.setContentView(panel);
+        panel.reloadPreferences();
+        render(panel, "weboard-model.png", "Hi", "q");
+        assertTrue(findText(panel, "Hi").performClick());
+        assertTrue(findText(panel, "🐇").performClick());
+        assertTrue(findText(panel, "←").performClick());
+        assertTrue(findText(panel, "→").performClick());
+        assertEquals("Hello there!🐇←→", typed.toString());
+        SettingsViews settings = new SettingsViews(activity, false);
+        settings.refreshLabels(() -> true);
+        View button = settings.preferenceRow("Connect agent", null, SettingsIcon.Kind.AGENT, () -> {});
+        assertTrue(findText(button, "Key wizard").getTextSize() > findText(button, "Talk").getTextSize());
+        settings.refreshLabels(() -> false);
+        assertNotNull(findText(settings.preferenceRow("Connect agent", null, SettingsIcon.Kind.AGENT, () -> {}), "Connect agent"));
+        assertTrue(app.optagent.SettingsAdapter.apply(activity, "{}"));
+    }
+
+    @Test public void agentShortcutsAndSettings() throws Exception {
+        Activity activity = activity(null);
+        String options = """
+            {"rows":[[{"label":"Hello","text":"Hello there! ","width":2,"color":"#FFFFFF","background":"#345678"},"👨‍👩‍👧"],
+                     ["♡","❤️","≈"]],
+             "ui":[{"target":"agent","when":"connected","title":"Workshop","size":24,
+                    "subtitle":"Talk to my agent","subtitleSize":12}]}
+            """;
+        assertTrue(app.optagent.SettingsAdapter.apply(activity, options));
+        ImePreferences fresh = ImePreferences.forTyping(activity);
+        assertEquals(2, fresh.toolRows().size());
+        assertEquals("Hello there! ", fresh.toolRows().get(0).get(0).text());
+        assertEquals(2, fresh.toolRows().get(0).get(0).width());
+        assertEquals(options, fresh.shared().getString(org.weboard.ime.data.KeyboardTools.KEY, null));
+        String metrics = app.optagent.SettingsAdapter.read(activity);
+        assertEquals(5, new org.json.JSONObject(metrics).getInt("extraKeys"));
+        assertTrue(!metrics.contains("Hello") && !metrics.contains("Workshop"));
+        SettingsViews settings = new SettingsViews(activity, false);
+        settings.refreshLabels(() -> true);
+        View connected = settings.preferenceRow("Connect agent", null, SettingsIcon.Kind.AGENT, () -> {});
+        assertNotNull(findText(connected, "Workshop"));
+        assertTrue(findText(connected, "Workshop").getTextSize() > findText(connected, "Talk to my agent").getTextSize());
+        settings.refreshLabels(() -> false);
+        assertNotNull(findText(settings.preferenceRow("Connect agent", null, SettingsIcon.Kind.AGENT, () -> {}), "Connect agent"));
+        StringBuilder typed = new StringBuilder();
+        KeyboardPanel panel = new KeyboardPanel(activity, new NoOpListener() {
+            @Override public void onShortcut(String text) { typed.append(text); }
+        });
+        activity.setContentView(panel);
+        render(panel, "weboard-shortcuts.png", "Hello", "q");
+        View hello = findDescription(panel, "Hello there! ");
+        assertTrue(hello.performClick());
+        assertTrue(findDescription(panel, "👨‍👩‍👧").performClick());
+        assertTrue(findDescription(panel, "❤️").performClick());
+        assertEquals("Hello there! 👨‍👩‍👧❤️", typed.toString());
+        panel.setSensitive(true);
+        assertTrue(findText(panel, "Hello") == null);
+        hello.performClick(); // A previously captured action must also respect field changes.
+        assertEquals("Hello there! 👨‍👩‍👧❤️", typed.toString());
+        panel.setSensitive(false);
+        panel.setInputKind(2);
+        assertTrue(findDescription(panel, "👨‍👩‍👧") == null);
+        for (String invalid : List.of("{\"rows\":[[]]}", "{\"rows\":[[{\"label\":\"A\",\"text\":\"a\\nb\"}]]}",
+                "{\"ui\":[{\"target\":\"privacy\",\"title\":\"bad\"}]}",
+                "{\"rows\":[[{\"label\":\"A\",\"text\":\"b\",\"action\":\"send\"}]]}")) {
+            assertTrue(!app.optagent.SettingsAdapter.apply(activity, invalid));
+            assertEquals(options, fresh.shared().getString(org.weboard.ime.data.KeyboardTools.KEY, null));
+        }
+        assertTrue(app.optagent.SettingsAdapter.apply(activity, "{}"));
+        panel.setInputKind(0);
+        panel.reloadPreferences();
+        assertTrue(findText(panel, "Hello") == null);
+        assertTrue(ImePreferences.forTyping(activity).toolRows().isEmpty());
+    }
+
     @Test public void agentKeysAreLocalAndReversible() throws Exception {
         Activity activity = activity(null);
         ImePreferences base = new ImePreferences(activity);

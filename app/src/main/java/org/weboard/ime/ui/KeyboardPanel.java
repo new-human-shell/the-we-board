@@ -60,6 +60,7 @@ public final class KeyboardPanel extends LinearLayout {
         default void onGlide(String trail) {}
         default void onDeleteWords(int count) {}
         void onText(String text);
+        default void onShortcut(String text) { onText(text); }
         void onBackspace();
         void onSpace();
         void onEnter();
@@ -583,15 +584,21 @@ public final class KeyboardPanel extends LinearLayout {
         keys = new LinearLayout(getContext());
         keys.setOrientation(VERTICAL);
         keys.setPadding(0, dp(3.4f), 0, 0);
-        if (hasExtraKeys()) {
-            String symbols = preferences.toolSymbols();
-            LinearLayout shortcuts = row(keys, .94f);
-            for (int i = 0; i < symbols.length();) {
-                int next = symbols.offsetByCodePoints(i, 1);
-                String glyph = symbols.substring(i, next);
-                // Each visible label is exactly what that button types.
-                addKey(shortcuts, insertion(glyph, glyph, ""), 1);
-                i = next;
+        if (extraRowCount() > 0) {
+            if (!preferences.toolSymbols().isEmpty()) addSymbols();
+            for (var row : preferences.toolRows()) {
+                LinearLayout strip = row(keys, .94f);
+                for (var item : row) {
+                    KeyTextView key = keyText(item.label(), 21, false);
+                    key.setContentDescription(item.text());
+                    if (item.color() != null) key.setTextColor(Color.parseColor(item.color()));
+                    if (item.background() != null) key.setBackground(keyBackground(Color.parseColor(item.background()), 6));
+                    clickable(key, () -> {
+                        if (!sensitive && inputKind == 0) listener.onShortcut(item.text());
+                    });
+                    touchCharacter(key, "", false);
+                    addKey(strip, key, item.width());
+                }
             }
         }
         if (inputKind != 0) buildNumbers();
@@ -600,6 +607,18 @@ public final class KeyboardPanel extends LinearLayout {
         body.addView(keys, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT,
                 LayoutParams.MATCH_PARENT));
         refreshShiftKey();
+    }
+
+    private void addSymbols() {
+        String symbols = preferences.toolSymbols();
+        LinearLayout shortcuts = row(keys, .94f);
+        for (int i = 0; i < symbols.length();) {
+            int next = symbols.offsetByCodePoints(i, 1);
+            String glyph = symbols.substring(i, next);
+            // Each visible label is exactly what that button types.
+            addKey(shortcuts, insertion(glyph, glyph, ""), 1);
+            i = next;
+        }
     }
 
     private boolean numberRow() {
@@ -1722,14 +1741,15 @@ public final class KeyboardPanel extends LinearLayout {
         super.onDetachedFromWindow();
     }
 
-    private boolean hasExtraKeys() {
-        return !sensitive && inputKind == 0 && !preferences.toolSymbols().isEmpty();
+    private int extraRowCount() {
+        if (sensitive || inputKind != 0) return 0;
+        return preferences.toolRows().size() + (preferences.toolSymbols().isEmpty() ? 0 : 1);
     }
 
     private int bodyHeight() {
         boolean extraRow = inputKind == 0 && numberRow();
         boolean tall = inputKind == 0 && !sensitive && (layout.equals("mul-chart") || layout.equals("te-IN"));
-        int rows = (tall ? 6 : extraRow ? 5 : 4) + (hasExtraKeys() ? 1 : 0);
+        int rows = (tall ? 6 : extraRow ? 5 : 4) + extraRowCount();
         return dp((keyHeight - 3) * rows + 2);
     }
 

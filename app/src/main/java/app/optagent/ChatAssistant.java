@@ -84,7 +84,7 @@ final class ChatAssistant {
         byte[] b=new byte[32]; new SecureRandom().nextBytes(b); return url64(b);
     }
 
-    private SecretKey key(boolean create)throws Exception{
+    private static SecretKey key(boolean create)throws Exception{
         KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
         if(ks.containsAlias(KEY))return (SecretKey)ks.getKey(KEY,null);
         if(!create)throw new Notice("Android could not open saved accounts. You can continue offline.");
@@ -94,23 +94,57 @@ final class ChatAssistant {
             .setKeySize(256).build());
         return gen.generateKey();
     }
-    private SharedPreferences prefs(){return app.getSharedPreferences("agent.plan",0);}
+    private static SharedPreferences prefs(Context context){return context.getSharedPreferences("agent.plan",0);}
+    private static JSONObject decrypt(String saved)throws Exception{
+        String[] parts=saved.split("[.]");
+        if(parts.length!=2)throw new SecurityException();
+        Cipher c=Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(Cipher.DECRYPT_MODE,key(false),new GCMParameterSpec(128,decode(parts[0])));
+        return json(c.doFinal(decode(parts[1])));
+    }
+    private static boolean hasPlan(JSONObject p){
+        return p!=null && p.has("sub") && p.has("id_token") && p.has("access") && granted(p.optString("scope"));
+    }
+    // The settings index can open before the workshop, including after an upgrade.
+    // Never start a login, queue behind a browser session or query the network
+    // to paint its badge. Cache only the encrypted record and the display bit.
+    private static final class Badge {
+        final String encrypted;
+        final boolean connected;
+        Badge(String encrypted, JSONObject accounts){
+            this.encrypted=encrypted;
+            JSONArray list=accounts.optJSONArray("profiles");
+            connected=list!=null && hasPlan(list.optJSONObject(selection(accounts)));
+        }
+    }
+    private static volatile Badge badge;
+    static boolean connected(Context context){
+        try {
+            String saved=prefs(context).getString("accounts",null);
+            if(saved==null)return false;
+            Badge seen=badge;
+            if(seen==null||!seen.encrypted.equals(saved)){
+                seen=new Badge(saved,decrypt(saved));
+                badge=seen;
+            }
+            return seen.connected;
+        } catch(Exception unavailable){return false;}
+    }
     private void load()throws Exception{
         if(db!=null)return;
-        String saved=prefs().getString("accounts",null);
+        String saved=prefs(app).getString("accounts",null);
         if(saved==null){
             db=new JSONObject().put("host","urn:uuid:"+UUID.randomUUID()).put("profiles",new JSONArray()).put("selected",-1);
             save();return;
         }
-        String[] parts=saved.split("[.]");
-        Cipher c=Cipher.getInstance("AES/GCM/NoPadding");
-        c.init(Cipher.DECRYPT_MODE,key(false),new GCMParameterSpec(128,decode(parts[0])));
-        db=json(c.doFinal(decode(parts[1])));
+        db=decrypt(saved);
+        badge=new Badge(saved,db);
     }
     private void save()throws Exception{
         Cipher c=Cipher.getInstance("AES/GCM/NoPadding"); c.init(Cipher.ENCRYPT_MODE,key(true));
         String data=url64(c.getIV())+"."+url64(c.doFinal(bytes(db.toString())));
-        if(!prefs().edit().putString("accounts",data).commit())throw new IOException();
+        if(!prefs(app).edit().putString("accounts",data).commit())throw new IOException();
+        badge=new Badge(data,db);
     }
     private JSONArray profiles()throws Exception{return db.getJSONArray("profiles");}
     private JSONObject current()throws Exception{
@@ -329,16 +363,18 @@ final class ChatAssistant {
             return net.request(API+"/responses",access(),toolRequest(model,data),true);
         throw new Notice("Reload the available models and choose one.");
     }
-    private int selection()throws Exception{
+    private static int selection(JSONObject db){
         if(db==null)return -1;
+        JSONArray profiles=db.optJSONArray("profiles");
+        if(profiles==null)return -1;
         int current=db.optInt("selected",-1);
-        if(current>=0&&profiles().optJSONObject(current)!=null)return current;
+        if(current>=0&&profiles.optJSONObject(current)!=null)return current;
         // Recover pending registrations if approval was interrupted.
         int pending=db.optInt("pending",-1);
-        if(pending>=0&&profiles().optJSONObject(pending)!=null)return pending;
-        for(int i=profiles().length()-1;i>=0;--i){
-            JSONObject p=profiles().getJSONObject(i);
-            if(!p.has("sub")&&p.has("client"))return i;
+        if(pending>=0&&profiles.optJSONObject(pending)!=null)return pending;
+        for(int i=profiles.length()-1;i>=0;--i){
+            JSONObject p=profiles.optJSONObject(i);
+            if(p!=null&&!p.has("sub")&&p.has("client"))return i;
         }
         return -1;
     }
@@ -350,10 +386,10 @@ final class ChatAssistant {
                 boolean verified=p.has("sub")&&p.has("id_token");
                 labels.put(new JSONObject().put("email",p.optString("email","Account "+(i+1)))
                     .put("pending",!p.has("sub")).put("signedIn",verified)
-                    .put("connected",verified&&p.has("access")&&granted(p.optString("scope"))));
+                    .put("connected",hasPlan(p)));
             }
             JSONObject packet=new JSONObject().put("type",op).put("message",message).put("result",result)
-                .put("selected",selection()).put("textModels",textModels).put("accounts",labels);
+                .put("selected",selection(db)).put("textModels",textModels).put("accounts",labels);
             if(message!=null)packet.put("stage",stage).put("reason",reason);
             String js="window.dispatchEvent(new CustomEvent('plan-result',{detail:JSON.parse("+JSONObject.quote(packet.toString())+")}))";
             main.post(()->{

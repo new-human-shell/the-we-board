@@ -330,6 +330,22 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         if (!typedLetter) updateShift();
     }
 
+    @Override public void onShortcut(String text) {
+        if (sensitive || numeric || text == null || text.isEmpty()) return;
+        InputConnection connection = getCurrentInputConnection();
+        if (connection == null) return;
+        feedback(AudioManager.FX_KEYPRESS_STANDARD);
+        corrected = "";
+        suggestedSpace = directLetter = false;
+        lastSpaceTap = -1;
+        commitLiteral(connection, text);
+        if (shiftState == 1) {
+            shiftState = 0;
+            lastShiftTap = 0;
+            if (panel != null) panel.setShiftState(0);
+        }
+    }
+
     @Override public void onText(String text) {
         if (text == null || text.isEmpty()) return;
         InputConnection connection = getCurrentInputConnection();

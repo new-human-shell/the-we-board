@@ -9,5 +9,10 @@ button { cursor: pointer }
 #agent-connect { width: 100%; background: #174c48; color: #fff; border: 0; margin-top: 18px }
 #agent-done { border: 1px solid #bccec5; color: #174c48; background: #fffefa }
 
-#custom-keys:not(:empty) { display:flex; gap:3px; padding:8px; margin:12px auto; background:#243839; border-radius:10px }
-#custom-keys bdi { flex:1; min-width:0; display:grid; place-items:center; font-size:clamp(15px,5vw,22px); color:#efffff; min-height:38px; background:#456465; border-radius:5px }
+.custom-row { display:flex; gap:3px; padding:8px; margin:12px auto; background:#243839; border-radius:10px }
+.custom-row bdi { flex:1; min-width:0; display:grid; place-items:center; font-size:clamp(15px,5vw,22px); color:#efffff; min-height:38px; background:#456465; border-radius:5px }
+.custom-row bdi { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding-inline:1px }
+.custom-output { font-size:14px; overflow-wrap:anywhere; white-space:pre-wrap }
+.custom-label { margin:4px 0 10px; padding:12px; border:1px solid #c9dad8; border-radius:12px }
+.custom-label small, #agent-connect small { display:block; font-weight:400; margin-top:3px }
+#applied:not(:empty) { padding:12px; background:#e7f4ef; color:#174c48; border-radius:12px; margin-block:12px }
