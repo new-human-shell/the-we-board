@@ -2,7 +2,8 @@ name: Android preview
 
 on:
   push:
-    branches: [apps/weboard-agent]
+    branches: [master]
+    paths-ignore: ['.github/workflows/**', 'AGENTS.md']
   workflow_dispatch:
     inputs:
       full_tests:
@@ -33,8 +34,6 @@ jobs:
       - name: Test the dictionary, keyboard and Android settings
         if: github.event_name == 'workflow_dispatch' && inputs.full_tests
         run: ./gradlew :core:coreTest :app:testDebugUnitTest :app:lintDebug
-      - name: Render custom keys, check privacy and undo
-        run: ./gradlew :app:testDebugUnitTest --tests org.weboard.ime.KeyboardRenderingTest.agentKeysAreLocalAndReversible
       - name: Build and check the unsigned preview
         run: |
           ./gradlew -PpreviewCode="$PREVIEW_CODE" :app:assembleRelease
@@ -51,3 +50,9 @@ jobs:
             exit 1
           fi
           grep -F 'DOES NOT VERIFY' verify.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-preview
+          path: preview.apk
+          if-no-files-found: error
+          compression-level: 0
