@@ -14,6 +14,8 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 
 import org.weboard.ime.SettingsIcon.Kind;
+import app.optagent.AgentActivity;
+import org.weboard.ime.data.KeyboardTools;
 import org.weboard.ime.data.ImePreferences;
 import org.weboard.ime.data.Layouts;
 
@@ -67,6 +69,11 @@ final class KeyboardSettings {
         if (!enabled) indexGroup(content, link(TRIAL, Kind.KEYBOARD, "Enable and select We Board"));
         List<String> languages = new ArrayList<>();
         for (String id : preferences.enabledLayouts()) languages.add(Layouts.name(id));
+        boolean active = preferences.shared().contains(KeyboardTools.KEY);
+        indexGroup(content, views.preferenceRow("Connect agent",
+                active ? "Custom keys or settings are active. Open to edit or undo."
+                       : "Design new keys and layouts with ChatGPT. Typing stays on your device.",
+                Kind.AGENT, () -> activity.startActivity(new Intent(activity, AgentActivity.class))));
         indexGroup(content, link(LANGUAGES, Kind.GLOBE, String.join(", ", languages)),
                 link(PREFERENCES, Kind.PREFERENCES), link(THEME, Kind.THEME),
                 link(IMPORT, Kind.KEYBOARD, "Gboard, Samsung, Apple or a We Board file"));
@@ -122,7 +129,7 @@ final class KeyboardSettings {
             case RANKING -> showRanking(content);
             case PRIVACY -> {
                 views.group(content, toggle("Incognito", "Ignore and pause candidate-choice history", "incognito", false));
-                views.addParagraph(content, "Your dictionary and candidate choices stay on this device. Voice typing uses the service configured on your device.");
+                views.addParagraph(content, "Your keyboard, dictionary and candidate choices work locally. ChatGPT receives requests you send in Connect agent. Voice typing uses the service configured on your device.");
             }
             case ABOUT -> showAbout(content);
             case HELP -> {

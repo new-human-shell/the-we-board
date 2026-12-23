@@ -160,7 +160,7 @@ public final class KeyboardPanel extends LinearLayout {
     public void reloadPreferences() {
         closePopup();
         cancelTouches();
-        preferences = new ImePreferences(getContext());
+        preferences = ImePreferences.forTyping(getContext());
         layout = preferences.activeLayout();
         dictionary = preferences.weBoardEnabled() && "en-US".equals(layout);
         dark = preferences.usesDarkTheme(getResources().getConfiguration());
@@ -173,6 +173,10 @@ public final class KeyboardPanel extends LinearLayout {
         accentColor = slate ? getContext().getColor(R.color.weboard_slate_accent)
                 : dark ? 0xffaebfe5 : 0xffc7d5f4;
         accentForeground = slate ? getContext().getColor(R.color.weboard_slate_accent_ink) : 0xff24365c;
+        if (!preferences.toolAccent().isEmpty()) {
+            accentColor = Color.parseColor(preferences.toolAccent());
+            accentForeground = Color.luminance(accentColor) > .18f ? Color.BLACK : Color.WHITE;
+        }
         dividerColor = slate ? 0xff31434a : dark ? 0xff3e414b : 0xffcfd2d9;
         borders = preferences.keyBorders();
         holdDelay = preferences.longPressDelay();
@@ -579,6 +583,17 @@ public final class KeyboardPanel extends LinearLayout {
         keys = new LinearLayout(getContext());
         keys.setOrientation(VERTICAL);
         keys.setPadding(0, dp(3.4f), 0, 0);
+        if (hasExtraKeys()) {
+            String symbols = preferences.toolSymbols();
+            LinearLayout shortcuts = row(keys, .94f);
+            for (int i = 0; i < symbols.length();) {
+                int next = symbols.offsetByCodePoints(i, 1);
+                String glyph = symbols.substring(i, next);
+                // Each visible label is exactly what that button types.
+                addKey(shortcuts, insertion(glyph, glyph, ""), 1);
+                i = next;
+            }
+        }
         if (inputKind != 0) buildNumbers();
         else if (symbolsPage != 0) buildSymbols();
         else buildAlphabet();
@@ -1707,10 +1722,15 @@ public final class KeyboardPanel extends LinearLayout {
         super.onDetachedFromWindow();
     }
 
+    private boolean hasExtraKeys() {
+        return !sensitive && inputKind == 0 && !preferences.toolSymbols().isEmpty();
+    }
+
     private int bodyHeight() {
         boolean extraRow = inputKind == 0 && numberRow();
         boolean tall = inputKind == 0 && !sensitive && (layout.equals("mul-chart") || layout.equals("te-IN"));
-        return dp((keyHeight - 3) * (tall ? 6 : extraRow ? 5 : 4) + 2);
+        int rows = (tall ? 6 : extraRow ? 5 : 4) + (hasExtraKeys() ? 1 : 0);
+        return dp((keyHeight - 3) * rows + 2);
     }
 
     private int availableWidth() {
@@ -1804,7 +1824,7 @@ public final class KeyboardPanel extends LinearLayout {
                 (4 * Color.green(color) + Color.green(ink)) / 5,
                 (4 * Color.blue(color) + Color.blue(ink)) / 5);
         GradientDrawable shape = new GradientDrawable();
-        shape.setCornerRadius(dp(radius));
+        shape.setCornerRadius(dp(radius == 6 ? preferences.toolRadius() : radius));
         shape.setColor(new ColorStateList(new int[][]{{android.R.attr.state_pressed}, {}},
                 new int[]{pressed, color}));
         return shape;

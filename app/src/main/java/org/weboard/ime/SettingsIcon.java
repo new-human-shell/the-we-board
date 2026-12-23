@@ -11,7 +11,7 @@ import android.view.View;
 @SuppressLint("ViewConstructor")
 final class SettingsIcon extends View {
     enum Kind { BACK, GLOBE, PREFERENCES, THEME, CORRECTIONS, GLIDE, VOICE, EMOJI, CLIPBOARD, KEYBOARD,
-        DICTIONARY, PRIVACY, SHARE, ABOUT, HELP }
+        DICTIONARY, PRIVACY, SHARE, ABOUT, HELP, AGENT }
 
     private final Kind kind;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -40,6 +40,15 @@ final class SettingsIcon extends View {
         c.translate(-12, -12);
         path.reset();
         switch (kind) {
+            case AGENT -> {
+                c.drawRoundRect(4, 6, 20, 20, 4, 4, paint);
+                c.drawLine(12, 3, 12, 6, paint);
+                c.drawLine(2, 11, 2, 15, paint);
+                c.drawLine(22, 11, 22, 15, paint);
+                c.drawLine(9, 11, 9, 13, paint);
+                c.drawLine(15, 11, 15, 13, paint);
+                c.drawLine(10, 16, 14, 16, paint);
+            }
             case BACK -> {
                 if (getLayoutDirection() == LAYOUT_DIRECTION_RTL) c.scale(-1, 1, 12, 12);
                 c.drawLine(5, 12, 19, 12, paint);

@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 
 /** One preference contract shared by the keyboard and its settings activity. */
 public final class ImePreferences {
@@ -35,15 +36,31 @@ public final class ImePreferences {
     public static final int MIN_LONG_PRESS_DELAY = 150;
     public static final int MAX_LONG_PRESS_DELAY = 700;
     private final SharedPreferences preferences;
+    private final Map<String, Object> tools;
 
-    public ImePreferences(Context context) {
+    public ImePreferences(Context context) { this(context, false); }
+
+    // Keep regular settings and exports independent of temporary agent overrides.
+    public static ImePreferences forTyping(Context context) { return new ImePreferences(context, true); }
+
+    private ImePreferences(Context context, boolean typing) {
         preferences = context.getApplicationContext().getSharedPreferences("weboard_settings", Context.MODE_PRIVATE);
+        tools = typing ? KeyboardTools.load(preferences) : Collections.emptyMap();
     }
 
     public SharedPreferences shared() { return preferences; }
-    public boolean bool(String key, boolean fallback) { return preferences.getBoolean(key, fallback); }
-    public int integer(String key, int fallback) { return preferences.getInt(key, fallback); }
-    public String string(String key, String fallback) { return preferences.getString(key, fallback); }
+    public boolean bool(String key, boolean fallback) {
+        return tools.get(key) instanceof Boolean value ? value : preferences.getBoolean(key, fallback);
+    }
+    public int integer(String key, int fallback) {
+        return tools.get(key) instanceof Integer value ? value : preferences.getInt(key, fallback);
+    }
+    public String string(String key, String fallback) {
+        return tools.get(key) instanceof String value ? value : preferences.getString(key, fallback);
+    }
+    public String toolSymbols() { return (String) tools.getOrDefault("tool_symbols", ""); }
+    public String toolAccent() { return (String) tools.getOrDefault("tool_accent", ""); }
+    public int toolRadius() { return (int) tools.getOrDefault("tool_radius", 6); }
     public String theme() { return string(THEME, DEFAULT_THEME); }
     public boolean usesDarkTheme(Configuration configuration) {
         String theme = theme();

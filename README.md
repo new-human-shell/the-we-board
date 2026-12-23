@@ -63,11 +63,34 @@ and tap the handle to dock. Select text before using the writing tools or
 signboard. Use Clipboard to paste or explicitly pin one clip. Remove it in
 **Clipboard**. Password fields suppress previews, conversion and prediction.
 
-We Board has no Internet permission. Writing tools change the case or spacing
+Writing tools change the case or spacing
 of selected text. Translate opens Google Translate without sending editor text.
 Scan text opens Google Lens if installed. The microphone uses an enabled voice
 keyboard. GIF and Sticker use Android's file picker in editors that accept
 images. These tools depend on the receiving app and installed services.
+
+## Optional agent tools on Android
+
+Open **Settings → Connect agent**. Try the math row or large keys example
+offline, or sign in with ChatGPT and ask for a change such as “Add a row of
+∑, ∫, ≈ and π keys, give me a navy Enter key and set hold time to 300 ms.”
+Review and apply the proposed tool, then open any normal text field. Disable
+or remove the tool to restore the previous configuration. Regular settings
+and exported keyboard profiles remain independent of tool overrides.
+
+The symbols row accepts up to ten individual visible Unicode characters.
+Each button types its own label using the existing input path. The row is
+hidden on private fields and numeric or phone layouts. Font availability
+depends on the device. The app can also change colors, key shape, sizing,
+hold delay and selected correction and gesture settings. Tool definitions
+are data. They cannot run arbitrary Java, HTML or JavaScript.
+
+The APK now requests Internet access for the optional sign-in and ChatGPT
+requests in the tool editor. Review what you type into the agent prompt
+before sending. The keyboard itself has no agent callbacks. Keystrokes,
+editor contents, clipboard, dictionary, candidates and typing history are
+not supplied to the agent. Foreground service permissions keep sign-in
+alive during browser approval.
 
 ## We Board suggestions
 

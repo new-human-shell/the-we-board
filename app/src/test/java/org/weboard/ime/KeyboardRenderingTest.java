@@ -45,6 +45,52 @@ import java.util.Set;
 @Config(sdk = 35, qualifiers = "w412dp-h915dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class KeyboardRenderingTest {
+    @Test public void agentKeysAreLocalAndReversible() throws Exception {
+        Activity activity = activity(null);
+        ImePreferences base = new ImePreferences(activity);
+        base.shared().edit().putInt(ImePreferences.KEY_HEIGHT, 51).putString("pinned_clip", "private").commit();
+        StringBuilder typed = new StringBuilder();
+        KeyboardPanel panel = new KeyboardPanel(activity, new NoOpListener() {
+            @Override public void onText(String text) { typed.append(text); }
+        });
+        activity.setContentView(panel);
+        String options = "{\"symbols\":\"∑∫π𒈗\",\"keyHeight\":58,\"accent\":\"#882200\",\"autoCorrect\":false}";
+        assertTrue(app.optagent.SettingsAdapter.apply(activity, options));
+        panel.reloadPreferences();
+        render(panel, "weboard-extra.png", "∑", "π", "𒈗", "q", "English");
+        assertTrue(findDescription(panel, "∑").performClick());
+        assertTrue(findDescription(panel, "𒈗").performClick());
+        assertEquals("∑𒈗", typed.toString());
+        assertEquals(51, base.keyHeight());
+        assertTrue(base.autoCorrect());
+        assertEquals(58, ImePreferences.forTyping(activity).keyHeight());
+        assertTrue(!ImePreferences.forTyping(activity).autoCorrect());
+        String metrics = app.optagent.SettingsAdapter.read(activity);
+        assertTrue(!metrics.contains("private") && !metrics.contains("𒈗"));
+        assertEquals(4, new org.json.JSONObject(metrics).getInt("extraKeys"));
+        for (String invalid : List.of("{\"symbols\":\"a b\"}", "{\"symbols\":\"12345678901\"}",
+                "{\"symbols\":\"a\\u202eb\"}", "{\"keyHeight\":100}", "{\"accent\":\"invalid\"}",
+                "{\"incognito\":false}", "{\"numberRow\":true,\"unrecognized\":true}")) {
+            assertTrue(!app.optagent.SettingsAdapter.apply(activity, invalid));
+            assertEquals(58, ImePreferences.forTyping(activity).keyHeight());
+        }
+        panel.setSensitive(true);
+        assertTrue(findDescription(panel, "∑") == null);
+        panel.setSensitive(false);
+        panel.setInputKind(1);
+        assertTrue(findDescription(panel, "∑") == null);
+        panel.setInputKind(0);
+        assertNotNull(findDescription(panel, "∑"));
+        base.shared().edit().putInt(ImePreferences.KEY_HEIGHT, 47).commit();
+        assertTrue(app.optagent.SettingsAdapter.apply(activity, "{}"));
+        panel.reloadPreferences();
+        assertTrue(findDescription(panel, "∑") == null);
+        assertEquals(47, ImePreferences.forTyping(activity).keyHeight());
+        assertTrue(ImePreferences.forTyping(activity).autoCorrect());
+        assertEquals("private", base.shared().getString("pinned_clip", null));
+        activity.finish();
+    }
+
     @Test public void slateKeyboardAndToolsRenderAtTheSameHeight() throws Exception {
         Activity activity = activity(null);
         KeyboardPanel panel = new KeyboardPanel(activity, new NoOpListener());
@@ -230,7 +276,7 @@ public class KeyboardRenderingTest {
         return null;
     }
 
-    private static final class NoOpListener implements KeyboardPanel.Listener {
+    private static class NoOpListener implements KeyboardPanel.Listener {
         @Override public void onText(String text) { }
         @Override public void onBackspace() { }
         @Override public void onSpace() { }

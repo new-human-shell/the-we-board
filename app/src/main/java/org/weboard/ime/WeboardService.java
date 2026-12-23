@@ -25,6 +25,7 @@ import org.weboard.core.CandidateEngine;
 import org.weboard.core.Entry;
 import org.weboard.ime.data.DictionaryRepository;
 import org.weboard.ime.data.ImePreferences;
+import org.weboard.ime.data.KeyboardTools;
 import org.weboard.ime.data.Conversion;
 import org.weboard.ime.data.TypingModel;
 import org.weboard.ime.data.Layouts;
@@ -109,6 +110,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
     }
 
     private final SharedPreferences.OnSharedPreferenceChangeListener preferenceListener = (prefs, key) -> {
+        if (KeyboardTools.KEY.equals(key) || key == null) preferences = ImePreferences.forTyping(this);
         if (ImePreferences.HAPTICS.equals(key) || ImePreferences.HAPTIC_INTENSITY.equals(key)
                 || "sound".equals(key) || key == null) {
             configureFeedback();
@@ -133,7 +135,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
 
     @Override public void onCreate() {
         super.onCreate();
-        preferences = new ImePreferences(this);
+        preferences = ImePreferences.forTyping(this);
         layout = preferences.activeLayout();
         dictionaryMode = preferences.weBoardEnabled();
         typing = new TypingModel(getApplicationContext());
