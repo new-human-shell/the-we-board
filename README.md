@@ -100,6 +100,12 @@ The app can also change colors, key shape, sizing,
 hold delay and selected correction and gesture settings. Tool definitions
 are data. They cannot run arbitrary Java, HTML or JavaScript.
 
+Ask for a tool such as a scorekeeper, tracker or list with calculations.
+These tools store records locally, support on-device actions and move with
+your exported snippets. When a ChatGPT plan or app limit is reached, the
+editor preserves your prompt, links to Usage settings and offers a manual
+retry. Check credit spending settings before retrying.
+
 The APK now requests Internet access for the optional sign-in and ChatGPT
 requests in the tool editor. Review what you type into the agent prompt
 before sending. The keyboard itself has no agent callbacks. Keystrokes,
