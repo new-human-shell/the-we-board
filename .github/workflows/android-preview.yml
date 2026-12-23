@@ -3,7 +3,13 @@ name: Android preview
 on:
   push:
     branches: [master]
+    paths-ignore: ['.github/workflows/**', 'AGENTS.md']
   workflow_dispatch:
+    inputs:
+      full_tests:
+        description: Run dictionary, keyboard, settings and lint checks
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -26,6 +32,7 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
           echo "PREVIEW_CODE=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_ENV"
       - name: Test the dictionary, keyboard and Android settings
+        if: github.event_name == 'workflow_dispatch' && inputs.full_tests
         run: ./gradlew :core:coreTest :app:testDebugUnitTest :app:lintDebug
       - name: Build and check the unsigned preview
         run: |

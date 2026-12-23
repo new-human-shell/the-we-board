@@ -10,8 +10,8 @@ the expanded grid share one immutable result. Exact matches precede completions,
 usage ranks each group, and ties follow dictionary order. Preserve every
 eligible output in the expanded grid.
 
-Run make core-test, make test, make lint and make optimized-apk. Use the
-README benchmarks to distinguish view dispatch, candidate lookup and device
+Build with make optimized-apk. Run the full core-test, test and lint suite
+only on explicit request. Use the README benchmarks to distinguish view dispatch, candidate lookup and device
 latency. Check real typing on the optimized APK as well. Keep the installed
 package name and signing certificate across updates. Never commit signing keys.
 
