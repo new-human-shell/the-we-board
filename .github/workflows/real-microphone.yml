@@ -44,8 +44,10 @@ jobs:
           echo "include ':qa:real-voice'" >> settings.gradle
           ./gradlew -PpreviewCode=115 :app:assembleRelease :qa:real-voice:assembleDebug
           sdk="$ANDROID_HOME/build-tools/35.0.0"
-          "$sdk/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --key-pass pass:android --out /tmp/board-voice-test.apk app/build/outputs/apk/release/app-release-unsigned.apk
-          "$sdk/aapt" dump badging /tmp/board-voice-test.apk | head -1
+          keytool -genkeypair -keystore /tmp/ephemeral-voice.jks -storepass android -keypass android -alias voice-test -keyalg RSA -keysize 2048 -validity 1 -dname "CN=Disposable Voice Test"
+          "$sdk/apksigner" sign --ks /tmp/ephemeral-voice.jks --ks-pass pass:android --key-pass pass:android --out /tmp/board-voice-test.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          "$sdk/aapt" dump badging /tmp/board-voice-test.apk > /tmp/voice-badging.txt
+          head -1 /tmp/voice-badging.txt
       - name: Speak into the emulator microphone and read the original edit field
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
