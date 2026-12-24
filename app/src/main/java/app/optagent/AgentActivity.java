@@ -18,7 +18,7 @@ import android.window.OnBackInvokedDispatcher;
  * SettingsAdapter implements a small allowlist specific to the containing app. */
 public final class AgentActivity extends Activity {
     static final String APP_NAME = "We Board";
-    static final String APP_VERSION = "1.10.1";
+    static final String APP_VERSION = "1.10.2";
     static final String RETURN_SCHEME = "weboard-agent";
     private WebView web;
     private FolderStream folders;

@@ -70,16 +70,22 @@ images. These tools depend on the receiving app and installed services.
 
 ## Dictation
 
+If your speech app cannot hear you, tap **Speech settings** to check its microphone permission, then try again. Your draft stays in place.
+
 Tap the microphone on We Board to dictate into an ordinary text field. Android handles speech recognition and may use a network service, depending on the provider. You can add another phrase, edit the draft or insert it without using ChatGPT. Private fields and fields that disallow dictation are excluded.
 
 **Clean up with ChatGPT** sends the draft text through We Board’s selected account. It can use credits. Audio, field contents and clipboard data are excluded. Review the result and restore the original wording if needed. Tap **Return to insert**, then confirm **Insert** on the keyboard. We Board never presses Send.
 
 ## Optional agent tools on Android
 
+Choose **Apply with ChatGPT** to add a tool from a description. The app checks the reply before saving it. **Preview first** lets you try the result before installing it. Requests can use credits. A tool can add inputs, buttons, calculations and lists. It can only call actions the app supports. For a file list, choose a folder on your phone. The list stays local.
+
+Open **My snippets** to edit a tool or use **Undo**. **Version history** keeps up to ten previous sets of tools on the device, depending on size and available space. **Export all** saves the current set and its values. Keep that file private. Use **Import** in the same app on another phone to restore it. The export omits older versions and sign-in details.
+
 Open **Settings → Connect agent**. Try the math row or large keys example
 offline, or sign in with ChatGPT and ask for a change such as “Add a row of
 ∑, ∫, ≈ and π keys, give me a navy Enter key and set hold time to 300 ms.”
-Review and apply the proposed tool, then open any normal text field. Disable
+After you apply the tool, open any normal text field. Disable
 or remove the tool to restore the previous configuration. Regular settings
 and exported keyboard profiles remain independent of tool overrides.
 

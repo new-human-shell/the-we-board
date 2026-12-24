@@ -1,14 +1,18 @@
 package org.weboard.ime;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.speech.RecognizerIntent;
 import android.text.Editable;
 import android.text.InputType;
@@ -38,11 +42,11 @@ public final class DictationActivity extends Activity {
 
     private String session;
     private String original;
-    private boolean listening, submitted;
+    private boolean listening, submitted, speechHelp;
     private DictationPlan request;
     private EditText draft;
     private TextView status;
-    private Button speak, polish, undo, insert;
+    private Button speak, speechSettings, polish, undo, insert;
     private int ink, muted, accent, soft, surface, background, onAccent;
 
     @Override protected void onCreate(Bundle state) {
@@ -59,6 +63,7 @@ public final class DictationActivity extends Activity {
             replace(prior.text);
             original = prior.original;
             listening = prior.listening;
+            speechHelp = prior.speechHelp;
             status.setText(prior.status);
             update();
         } else if (state == null) {
@@ -72,11 +77,12 @@ public final class DictationActivity extends Activity {
     // Keep a draft across a rotation without writing it to a saved-state Bundle.
     private static final class Draft {
         final String text, original, status;
-        final boolean listening;
+        final boolean listening, speechHelp;
         Draft(DictationActivity editor) {
             text = editor.draft.getText().toString();
             original = editor.original;
             listening = editor.listening;
+            speechHelp = editor.speechHelp;
             status = editor.request == null ? editor.status.getText().toString()
                     : "Cleanup stopped. Your draft is unchanged.";
         }
@@ -97,6 +103,7 @@ public final class DictationActivity extends Activity {
     private void listen() {
         if (listening || request != null) return;
         listening = true;
+        speechHelp = false;
         status.setText("Waiting for Android speech input…");
         update();
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -107,10 +114,39 @@ public final class DictationActivity extends Activity {
                 .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
         try {
             startActivityForResult(intent, SPEECH);
+        } catch (SecurityException blocked) {
+            speechProblem("Android blocked speech input. Check the speech app’s microphone permission, then try again.");
         } catch (RuntimeException unavailable) {
-            listening = false;
-            status.setText("Android speech input is unavailable. Type here or try again.");
-            update();
+            speechProblem("Speech input is unavailable. Check the speech app in Settings or type here.");
+        }
+    }
+
+    private void speechProblem(String message) {
+        listening = false;
+        speechHelp = true;
+        status.setText(message);
+        update();
+    }
+
+    // Recognition runs in another app. Only that app can request microphone access.
+    // Never open Settings automatically or restart recognition on return.
+    private void openSpeechSettings() {
+        try {
+            ComponentName provider = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .resolveActivity(getPackageManager());
+            if (provider != null && !"android".equals(provider.getPackageName())
+                    && !getPackageName().equals(provider.getPackageName())) {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", provider.getPackageName(), null)));
+                return;
+            }
+        } catch (ActivityNotFoundException | SecurityException ignored) {
+            // A device may not expose per-app settings or a single default provider.
+        }
+        try {
+            startActivity(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS));
+        } catch (ActivityNotFoundException | SecurityException unavailable) {
+            status.setText("Open Android Settings, then Apps. Check the speech app and its microphone permission.");
         }
     }
 
@@ -138,7 +174,9 @@ public final class DictationActivity extends Activity {
             draft.setSelection(text.length());
             status.setText("Review your words before inserting.");
         } else {
-            status.setText("No speech added. Try again or type here.");
+            // A canceled result does not tell us whether permission was declined.
+            speechProblem("No speech added. Try again or type here. If the microphone is blocked, check the speech app’s permissions.");
+            return;
         }
         update();
     }
@@ -205,6 +243,7 @@ public final class DictationActivity extends Activity {
         boolean busy = request != null;
         speak.setText(hasText ? "Add another phrase" : "Speak");
         speak.setEnabled(!busy && !listening);
+        speechSettings.setVisibility(speechHelp && !busy && !listening ? View.VISIBLE : View.GONE);
         polish.setText(busy ? "Stop cleanup" : "Clean up with ChatGPT");
         polish.setEnabled(hasText && !listening);
         undo.setVisibility(original != null && !busy ? View.VISIBLE : View.GONE);
@@ -261,6 +300,9 @@ public final class DictationActivity extends Activity {
 
         speak = button("Speak", soft, accent, this::listen);
         add(page, speak, 10);
+        speechSettings = button("Speech settings", background, accent, this::openSpeechSettings);
+        speechSettings.setVisibility(View.GONE);
+        add(page, speechSettings, 4);
         add(page, label("Android handles speech. We request offline recognition, but your speech service may use the internet.", 13, muted), 7);
         polish = button("Clean up with ChatGPT", soft, accent, this::cleanUp);
         add(page, polish, 18);

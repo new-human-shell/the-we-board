@@ -8,6 +8,10 @@
         <intent>
             <action android:name="android.settings.KEYBOARD_VIBRATION_SETTINGS" />
         </intent>
+        <!-- Identify the speech app for user-requested permission recovery. -->
+        <intent>
+            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        </intent>
         <package android:name="com.google.ar.lens" />
     </queries>
     <application
