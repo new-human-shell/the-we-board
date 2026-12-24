@@ -112,6 +112,8 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
 
     private final SharedPreferences.OnSharedPreferenceChangeListener preferenceListener = (prefs, key) -> {
         if (KeyboardTools.KEY.equals(key) || key == null) preferences = ImePreferences.forTyping(this);
+        if (key == null || DictationSession.CLEANUP.equals(key) || "voice_typing".equals(key)
+                || "incognito".equals(key) || KeyboardTools.KEY.equals(key)) dictation.preferencesChanged();
         if (ImePreferences.HAPTICS.equals(key) || ImePreferences.HAPTIC_INTENSITY.equals(key)
                 || "sound".equals(key) || key == null) {
             configureFeedback();
@@ -291,6 +293,16 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
                     : flags | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         }
         if (Build.VERSION.SDK_INT >= 29) window.setNavigationBarContrastEnforced(false);
+    }
+
+    @Override public void onWindowShown() {
+        super.onWindowShown();
+        dictation.onEditor(getCurrentInputEditorInfo());
+    }
+
+    @Override public void onWindowHidden() {
+        dictation.onLeavingEditor();
+        super.onWindowHidden();
     }
 
     @Override public void onFinishInputView(boolean finishingInput) {
@@ -883,6 +895,14 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
 
+    boolean cleanDictation() {
+        return preferences != null && preferences.shared().getBoolean(DictationSession.CLEANUP, true);
+    }
+
+    void voiceStatus(boolean cleanup, String status, boolean recover) {
+        if (panel != null && !destroyed) panel.setVoiceStatus(cleanup, status, recover);
+    }
+
     boolean allowsDictation() {
         return !destroyed && preferences != null && preferences.voiceTyping()
                 && !preferences.incognito() && !sensitive && !noLearning && !numeric;
@@ -949,6 +969,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
             case "signboard" -> ScanText.sign(this, connection.getSelectedText(0));
             case "ocr" -> ScanText.open(this);
             case "voice" -> dictation.open();
+            case "recover_voice" -> dictation.recover();
             case "share" -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND)
                     .setType("text/plain").putExtra(Intent.EXTRA_TEXT, "https://github.com/new-human-shell/the-we-board"),
                     "Share We Board").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));

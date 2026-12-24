@@ -120,7 +120,15 @@ final class KeyboardSettings {
                 View hide = toggle("Hide microphone while typing", "Make room for more suggestions",
                         ImePreferences.HIDE_MIC_WHILE_TYPING, true);
                 dependsOn(hide, voice, true);
-                views.group(content, voice, hide);
+                View cleanup = toggle("Clean up dictation with ChatGPT",
+                        app.optagent.DictationPlan.connected(activity)
+                                ? "Uses your selected account. May use plan allowance or credits."
+                                : "No account connected. Dictation uses the original words until you connect.",
+                        DictationSession.CLEANUP, true);
+                views.group(content, voice, cleanup, hide);
+                views.addParagraph(content, "Tap the mic and speak. Android handles speech and may use the internet. "
+                        + "A GPT badge means only the transcript goes to ChatGPT for cleanup before insertion. "
+                        + "Tap the mic again to cancel. We Board never sends the message.");
             }
             case EMOJI -> views.group(content, emojiKey(), emojiSize());
             case CLIPBOARD -> showClipboard(content);
@@ -130,7 +138,7 @@ final class KeyboardSettings {
             case RANKING -> showRanking(content);
             case PRIVACY -> {
                 views.group(content, toggle("Incognito", "Ignore and pause candidate-choice history", "incognito", false));
-                views.addParagraph(content, "Your keyboard, dictionary and candidate choices work locally. ChatGPT receives requests you send in Connect agent. Voice typing uses the service configured on your device.");
+                views.addParagraph(content, "Your keyboard, dictionary and candidate choices work locally. ChatGPT receives requests you send in Connect agent. Android handles speech. When cleanup is on and an account is connected, ChatGPT also receives the transcript. Change this in Voice typing.");
             }
             case ABOUT -> showAbout(content);
             case HELP -> {

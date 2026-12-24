@@ -12,8 +12,14 @@ import org.json.JSONObject;
 public final class DictationPlan {
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final ChatAssistant chat;
+    private final Object selected;
     private volatile PlanProtocol active;
-    public DictationPlan(Context context){chat=ChatAssistant.shared(context.getApplicationContext());}
+    public DictationPlan(Context context){
+        chat=ChatAssistant.shared(context.getApplicationContext());
+        selected=chat.dictationAccount();
+    }
+    boolean matches(Object account){return account!=null && selected==account;}
+    public static boolean connected(Context context){return ChatAssistant.connected(context);}
 
     public void cancel(){
         PlanProtocol prior=active;
@@ -32,10 +38,15 @@ public final class DictationPlan {
     }
     boolean current(PlanProtocol request){return active==request;}
     void show(PlanProtocol request,BiConsumer<String,String> callback,String text,String error){
+        // Token renewal can replace the encrypted record during this request.
+        // Re-check the resulting selection on delivery, before touching the field.
+        Object completed=chat.dictationAccount();
         ui.post(()->{
             if(!current(request))return;
             active=null;
-            callback.accept(text,error);
+            if(completed==null || completed!=chat.dictationAccount())
+                callback.accept(null,"Account changed. Using the original words.");
+            else callback.accept(text,error);
         });
     }
     static String rules(){

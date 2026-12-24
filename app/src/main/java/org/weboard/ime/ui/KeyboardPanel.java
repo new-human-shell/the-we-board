@@ -100,7 +100,9 @@ public final class KeyboardPanel extends LinearLayout {
     private int toolPage;
     private String toolPanel = "";
     private KeyboardIcon microphone;
-    private TextView privateLabel;
+    private TextView privateLabel, speechLabel, gptBadge;
+    private String speechStatus;
+    private boolean gptEnabled, recoverSpeech;
     private boolean dictionary;
     private LinearLayout top;
     private TextView spaceKey;
@@ -291,6 +293,13 @@ public final class KeyboardPanel extends LinearLayout {
         if (spaceKey != null) spaceKey.setText(spaceLabel());
     }
 
+    public void setVoiceStatus(boolean cleanup, String status, boolean recover) {
+        gptEnabled = cleanup;
+        speechStatus = status;
+        recoverSpeech = recover;
+        refreshTop();
+    }
+
     public void setVoiceAllowed(boolean value) {
         if (voiceAllowed == value) return;
         voiceAllowed = value;
@@ -370,6 +379,12 @@ public final class KeyboardPanel extends LinearLayout {
         microphone = icon(Kind.MIC, "Voice typing", () -> listener.onTool("voice"));
         microphone.setInk(accentForeground);
         microphone.setBackground(new InsetDrawable(background(accentColor, 24), dp(4), dp(4), dp(4), dp(4)));
+        gptBadge = stripLabel(11);
+        gptBadge.setText("GPT");
+        gptBadge.setTextColor(foregroundColor);
+        gptBadge.setPadding(0, 0, 0, 0);
+        gptBadge.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        topBar.addView(gptBadge, new LayoutParams(dp(27), LayoutParams.MATCH_PARENT));
         topBar.addView(microphone, new LayoutParams(dp(48), LayoutParams.MATCH_PARENT));
         privateLabel = stripLabel(14);
         privateLabel.setText(R.string.private_field);
@@ -420,6 +435,11 @@ public final class KeyboardPanel extends LinearLayout {
         suggestionBar.addView(candidateScroll, new LayoutParams(0, LayoutParams.MATCH_PARENT, 1f));
         expandKey = icon(Kind.CHEVRON, "Expand all 0 suggestions", this::toggleExpanded);
         suggestionBar.addView(expandKey, new LayoutParams(dp(TOOL_WIDTH), dp(44)));
+        speechLabel = stripLabel(14);
+        speechLabel.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
+        speechLabel.setOnClickListener(v -> listener.onTool(recoverSpeech ? "recover_voice" : "voice"));
+        bar.addView(speechLabel, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT,
+                LayoutParams.MATCH_PARENT));
         return topBar;
     }
 
@@ -448,13 +468,19 @@ public final class KeyboardPanel extends LinearLayout {
                 || layout.startsWith("zh-") || "ja-JP".equals(layout) ? VISIBLE : GONE);
         boolean typing = composing && !query.isEmpty();
         toolsKey.setVisibility(typing ? GONE : VISIBLE);
-        microphone.setVisibility(voice
-                && (!typing || !preferences.hideMicWhileTyping()) ? VISIBLE : GONE);
+        boolean activeSpeech = voice && speechStatus != null;
+        boolean showMic = voice && (activeSpeech || !typing || !preferences.hideMicWhileTyping());
+        microphone.setVisibility(showMic ? VISIBLE : GONE);
+        microphone.setContentDescription(activeSpeech && !recoverSpeech ? "Cancel voice typing"
+                : gptEnabled ? "Voice typing with ChatGPT" : "Voice typing");
+        gptBadge.setVisibility(showMic && gptEnabled && !activeSpeech ? VISIBLE : GONE);
+        speechLabel.setVisibility(activeSpeech ? VISIBLE : GONE);
+        speechLabel.setText(activeSpeech ? speechStatus : "");
         privateLabel.setVisibility(sensitive ? VISIBLE : GONE);
         boolean grid = dictionary && typing || layout.startsWith("zh-") || "ja-JP".equals(layout);
         expandKey.setVisibility(grid && !candidates.isEmpty() || expanded ? VISIBLE : GONE);
-        toolbar.setVisibility(composing || sensitive ? GONE : VISIBLE);
-        suggestionBar.setVisibility(composing ? VISIBLE : GONE);
+        toolbar.setVisibility(composing || sensitive || activeSpeech ? GONE : VISIBLE);
+        suggestionBar.setVisibility(composing && !activeSpeech ? VISIBLE : GONE);
         if (toolsKey.isSelected() != toolsVisible) {
             toolsKey.setSelected(toolsVisible);
             toolsKey.setExpanded(toolsVisible);

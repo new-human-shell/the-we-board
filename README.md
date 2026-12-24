@@ -70,11 +70,9 @@ images. These tools depend on the receiving app and installed services.
 
 ## Dictation
 
-If your speech app cannot hear you, tap **Speech settings** to check its microphone permission, then try again. Your draft stays in place.
+Tap the microphone in an ordinary text field and speak. We Board inserts the result at the cursor and never presses Send. Tap again to cancel. Private fields and fields that disallow dictation are excluded.
 
-Tap the microphone on We Board to dictate into an ordinary text field. Android handles speech recognition and may use a network service, depending on the provider. You can add another phrase, edit the draft or insert it without using ChatGPT. Private fields and fields that disallow dictation are excluded.
-
-**Clean up with ChatGPT** sends the draft text through We Board’s selected account. It can use credits. Audio, field contents and clipboard data are excluded. Review the result and restore the original wording if needed. Tap **Return to insert**, then confirm **Insert** on the keyboard. We Board never presses Send.
+**Voice typing → Clean up dictation with ChatGPT** starts on. With a connected account the GPT badge appears and only the transcript goes to ChatGPT for cleanup. This can use credits. Turn it off for ordinary dictation. Android handles speech recognition and may use a network service. Grant microphone access when Android asks. If cleanup fails, you can still recover the original words in the same field.
 
 ## Optional agent tools on Android
 
@@ -108,8 +106,7 @@ Exported snippets include saved shortcuts and tool values, so keep them
 private. Sign in separately on a new phone.
 
 The app can also change colors, key shape, sizing,
-hold delay and selected correction and gesture settings. Tool definitions
-are data. They cannot run arbitrary Java, HTML or JavaScript.
+hold delay and selected correction and gesture settings. JavaScript plugins run in an isolated worker.
 
 Ask for a tool such as a scorekeeper, tracker or list with calculations.
 These tools store records locally, support on-device actions and move with
@@ -236,3 +233,9 @@ resulting text. It times Android view dispatch with a recording listener.
 Compare like builds on the same device. The optimized build can inline the
 listener, so use debug builds for this test. Test the optimized APK in a real
 editor to check haptics, display response, and overlapping taps.
+
+## Tools from chat
+
+A tool can include a JavaScript function body in a `plugin` block. It gets a copy of its own saved data and the current event. It returns rows for the app to draw. Running code in a short-lived worker keeps it away from the page, Android bridge and account credentials. The app checks the first view before saving. Bad code leaves the old tool in place. Changes to app settings go through the app's own checks.
+
+Choose a tool's location button to request approximate location, or its file button to pick a text file to read or save. Sharing opens the system chooser. Only use tools you trust with the data you give them. Use history to restore older tools. Restoring a tool cannot take back a file sent or saved outside the app. Adding a new Android capability that the app does not yet expose requires a new build.

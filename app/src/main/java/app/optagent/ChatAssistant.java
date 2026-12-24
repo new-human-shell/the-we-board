@@ -398,8 +398,11 @@ final class ChatAssistant {
             }
         }finally{clear(p);}
     }
-    // Called only from the review screen after an explicit request. No WebView
-    // or IME access. Reuse the selected identity and never start sign-in here.
+    // A mic tap pins an opaque snapshot inside this package. Even an account switch
+    // during speech recognition cannot redirect its transcript to a new account.
+    Object dictationAccount(){return connected(app)?badge:null;}
+
+    // No WebView or IME access. Reuse the selected identity and never start sign-in here.
     void correctDictation(DictationPlan client, PlanProtocol call, String text,
             java.util.function.BiConsumer<String,String> callback){
         int ticket=version.get();
@@ -409,7 +412,7 @@ final class ChatAssistant {
             String reply=null,error=null;
             try{
                 if(saved==null)throw new Notice("Connect ChatGPT in We Board to use cleanup. You can still insert the original.");
-                if(ticket!=version.get()||!saved.equals(prefs(app).getString("accounts",null)))
+                if(ticket!=version.get()||!client.matches(dictationAccount())||!saved.equals(prefs(app).getString("accounts",null)))
                     throw new Notice("Account changed. Check the selected account and try again.");
                 load();
                 if(!hasPlan(current()))throw new Notice("Check the ChatGPT connection in We Board settings. Your draft is still here.");
