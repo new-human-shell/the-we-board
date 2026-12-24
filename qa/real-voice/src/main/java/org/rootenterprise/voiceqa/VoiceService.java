@@ -1,6 +1,11 @@
 package org.rootenterprise.voiceqa;
 
 import android.content.Intent;
+import android.content.Context;
+import android.content.ContextParams;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
@@ -16,22 +21,34 @@ public final class VoiceService extends RecognitionService {
     private volatile boolean active;
     @Override protected void onStartListening(Intent intent, Callback callback) {
         active=true;
-        new Thread(() -> listen(callback)).start();
+        Context callerContext=createContext(new ContextParams.Builder().setNextAttributionSource(callback.getCallingAttributionSource()).build());
+        AudioRecord input=null;
+        try {
+            if (!Editor.recordedFixture) {
+                AudioFormat format=new AudioFormat.Builder().setSampleRate(16000).setChannelMask(AudioFormat.CHANNEL_IN_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build();
+                input=new AudioRecord.Builder().setContext(callerContext).setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+                         .setAudioFormat(format).setBufferSizeInBytes(Math.max(8192,AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT))).build();
+                input.startRecording();
+            }
+            final AudioRecord mic=input;new Thread(() -> listen(callback,mic)).start();
+        } catch(Exception failure){if(input!=null)input.release();Log.e("MicProof","Unable to open attributed microphone",failure); try{callback.error(SpeechRecognizer.ERROR_AUDIO);}catch(Exception ignored){}}
+
     }
-    private void listen(Callback callback) {
+    private void listen(Callback callback, AudioRecord mic) {
         int rate=16000;
-        int size=AudioRecord.getMinBufferSize(rate,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
-        AudioRecord mic=null;
-        try (Recognizer decoder = new Recognizer(Editor.model,rate)) {
-            mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,rate,AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,Math.max(size,8192));
-            mic.startRecording();
-            if (mic.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING) throw new IllegalStateException("No microphone");
+        try (Recognizer decoder = new Recognizer(Editor.model,rate); InputStream fixture=Editor.recordedFixture?getAssets().open("goforward.raw"):null) {
+            if (mic!=null&&mic.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING) throw new IllegalStateException("No microphone");
             callback.readyForSpeech(new Bundle());
-            Log.i("MicProof","MIC_READY");
+            Log.i("MicProof",mic==null?"FIXTURE_READY":"MIC_READY");
             short[] pcm=new short[1600]; int captured=0, peak=0;
             while (active && captured<rate*14) {
-                int read=mic.read(pcm,0,pcm.length);
+                int read;
+                if (fixture==null) read=mic.read(pcm,0,pcm.length);
+                else {
+                    byte[] bytes=new byte[pcm.length*2];int count=fixture.read(bytes);
+                    if(count<0) {java.util.Arrays.fill(pcm,(short)0);read=pcm.length;}
+                    else {read=count/2;ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm,0,read);}
+                }
                 if (read<=0) throw new IllegalStateException("AudioRecord read " + read);
                 for (int i=0;i<read;i++) peak=Math.max(peak,Math.abs((int)pcm[i]));
                 captured+=read;
@@ -42,6 +59,7 @@ public final class VoiceService extends RecognitionService {
                     Log.i("MicProof","OFFLINE_ASR=" +transcription+" peak="+peak+" samples="+captured);
                     ArrayList<String> results=new ArrayList<>(); results.add(transcription);
                     Bundle out=new Bundle();out.putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION,results);
+                    if(mic!=null){mic.stop();mic.release();mic=null;}
                     callback.results(out);return;
                 }
             }
@@ -50,6 +68,6 @@ public final class VoiceService extends RecognitionService {
         } catch (Exception e) { Log.e("MicProof","Offline recognition failed",e);try { callback.error(SpeechRecognizer.ERROR_AUDIO); } catch(Exception ignored) {} }
         finally { if(mic!=null) mic.release(); }
     }
-    @Override protected void onStopListening(Callback c){active=false;}
-    @Override protected void onCancel(Callback c){active=false;}
+    @Override protected void onStopListening(Callback c){Log.i("MicProof","Stop requested");active=false;}
+    @Override protected void onCancel(Callback c){Log.i("MicProof","Canceled by framework");active=false;}
 }

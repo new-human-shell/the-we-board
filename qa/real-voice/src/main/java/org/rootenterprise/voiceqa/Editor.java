@@ -12,8 +12,10 @@ import java.util.zip.ZipInputStream;
 
 public final class Editor extends Activity {
     static volatile Model model;
+    static volatile boolean recordedFixture;
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
+        recordedFixture=getIntent().getBooleanExtra("recorded",false);
         EditText text = new EditText(this);
         text.setId(11901);
         text.setSingleLine(true);
