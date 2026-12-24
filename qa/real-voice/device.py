@@ -25,10 +25,19 @@ def tap_node(f):
 
 board='org.weboard.ime.preview';helper='org.rootenterprise.voiceqa'; comp=board+'/org.weboard.ime.WeboardService'
 adb('install','-r','/tmp/board-voice-test.apk');adb('install','-r','qa/real-voice/build/outputs/apk/debug/real-voice-debug.apk')
+adb('install','-r','qa/real-voice/probe/build/outputs/apk/debug/probe-debug.apk')
+adb('shell','settings','put','secure','show_ime_with_hard_keyboard','1')
 for pkg in (board,helper):adb('shell','pm','grant',pkg,'android.permission.RECORD_AUDIO')
 adb('shell','ime','enable',comp);adb('shell','ime','set',comp);adb('shell','settings','put','secure','voice_recognition_service',helper+'/.VoiceService');adb('emu','avd','hostmicon')
 adb('shell','input','keyevent','82');adb('shell','am','start','-n',helper+'/.Editor');wait_log('MODEL_READY')
-tap_node(lambda n: n.get('class')=='android.widget.EditText');tap_node(lambda n:n.get('content-desc')=='Voice typing')
+tap_node(lambda n: n.get('class')=='android.widget.EditText')
+probe=adb('shell','am','instrument','-w','org.rootenterprise.voiceprobe/.Probe')
+button=re.search(r'mic=(\d+),(\d+)',probe)
+if not button:
+    ime=adb('shell','dumpsys','input_method')
+    print('\n'.join(s for s in ime.splitlines() if any(k in s for k in ['mInputShown','mCurMethodId','mShowRequested'])))
+    raise RuntimeError('Microphone control unavailable: '+probe)
+adb('shell','input','tap',button[1],button[2])
 wait_log('MIC_READY');cmd('paplay','--device=qa_microphone','/tmp/go-forward.wav')
 trace=wait_log('OFFLINE_ASR=',30); match=re.search(r'OFFLINE_ASR=(.*?) peak=(\d+) samples=(\d+)',trace);assert match,trace
 value=match[1];assert value.lower()=='go forward ten meters' and int(match[2])>0,match.groups()

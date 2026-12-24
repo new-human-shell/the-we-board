@@ -41,8 +41,8 @@ jobs:
       - name: Build unchanged keyboard code and the offline test speech service
         run: |
           set -eu
-          echo "include ':qa:real-voice'" >> settings.gradle
-          ./gradlew -PpreviewCode=115 :app:assembleRelease :qa:real-voice:assembleDebug
+          echo "include ':qa:real-voice', ':qa:real-voice:probe'" >> settings.gradle
+          ./gradlew -PpreviewCode=115 :app:assembleRelease :qa:real-voice:assembleDebug :qa:real-voice:probe:assembleDebug
           sdk="$ANDROID_HOME/build-tools/35.0.0"
           keytool -genkeypair -keystore /tmp/ephemeral-voice.jks -storepass android -keypass android -alias voice-test -keyalg RSA -keysize 2048 -validity 1 -dname "CN=Disposable Voice Test"
           "$sdk/apksigner" sign --ks /tmp/ephemeral-voice.jks --ks-pass pass:android --key-pass pass:android --out /tmp/board-voice-test.apk app/build/outputs/apk/release/app-release-unsigned.apk

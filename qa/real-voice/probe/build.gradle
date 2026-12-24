@@ -1,0 +1,6 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'org.rootenterprise.voiceprobe'
+    compileSdk 35
+    defaultConfig { applicationId 'org.rootenterprise.voiceprobe'; minSdk 26; targetSdk 32 }
+}
