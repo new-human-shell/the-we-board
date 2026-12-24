@@ -385,7 +385,11 @@ public class CoreIntegrationTest {
         panel.setCandidates("teh", List.of(Candidate.word("teh", "the", true),
                 Candidate.word("teh", "ten", false), Candidate.word("teh", "tea", false)));
         layout(panel);
+        requireDescription(panel, "Voice typing");
         assertNull(findDescription(panel, "Keyboard tools", View.class));
+        preferences.shared().edit().putBoolean(ImePreferences.HIDE_MIC_WHILE_TYPING, true).commit();
+        panel.reloadPreferences();
+        layout(panel);
         assertNull(findDescription(panel, "Voice typing", View.class));
         assertNull(findDescription(panel, "Keep typed text teh", View.class));
         int first = requireDescription(panel, "the, teh").getWidth();

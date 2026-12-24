@@ -22,6 +22,7 @@ public final class ImePreferences {
     public static final String TOOLBAR_ORDER = "toolbar_order";
     public static final String WE_BOARD = "we_board";
     public static final String HIDE_MIC_WHILE_TYPING = "hide_mic_typing";
+    public static final boolean DEFAULT_HIDE_MIC_WHILE_TYPING = false;
     public static final String THEME = "theme";
     public static final String DEFAULT_THEME = "slate";
     public static final String NUMBER_ROW = "number_row";
@@ -114,7 +115,7 @@ public final class ImePreferences {
     public boolean flickSymbols() { return bool("flick_symbols", false); }
     public boolean autoSpace() { return bool("auto_space", false); }
     public boolean voiceTyping() { return bool("voice_typing", true); }
-    public boolean hideMicWhileTyping() { return bool(HIDE_MIC_WHILE_TYPING, false); }
+    public boolean hideMicWhileTyping() { return bool(HIDE_MIC_WHILE_TYPING, DEFAULT_HIDE_MIC_WHILE_TYPING); }
     public boolean clipboardEnabled() { return bool("clipboard_enabled", true); }
     public float fontScale() { return integer("font_size", 100) / 100f; }
     public String fontFamily() { return string("font_family", "sans-serif"); }

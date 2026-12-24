@@ -118,7 +118,7 @@ final class KeyboardSettings {
             case VOICE -> {
                 View voice = toggle("Use voice typing", "Use the device’s speech input service", "voice_typing", true);
                 View hide = toggle("Hide microphone while typing", "Make room for more suggestions",
-                        ImePreferences.HIDE_MIC_WHILE_TYPING, true);
+                        ImePreferences.HIDE_MIC_WHILE_TYPING, ImePreferences.DEFAULT_HIDE_MIC_WHILE_TYPING);
                 dependsOn(hide, voice, true);
                 View cleanup = toggle("Clean up dictation with ChatGPT",
                         app.optagent.DictationPlan.connected(activity)

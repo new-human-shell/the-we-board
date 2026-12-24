@@ -101,15 +101,18 @@ public class KeyboardImportTest {
             assertNotNull(find(root, "Review Samsung Keyboard"));
             tap(root, "Skip for now");
             tap(root, "Voice typing");
-            assertTrue(preferences.hideMicWhileTyping());
+            assertFalse(preferences.hideMicWhileTyping());
+            PreferenceSwitch mic = root.findViewWithTag(ImePreferences.HIDE_MIC_WHILE_TYPING);
+            assertFalse(mic.isChecked());
             tap(root, "Hide microphone while typing");
-            assertFalse(new ImePreferences(app).hideMicWhileTyping());
+            assertTrue(mic.isChecked());
+            assertTrue(new ImePreferences(app).hideMicWhileTyping());
             controller.get().onBackPressed();
             tap(root, "Import keyboard settings");
             tap(root, "Review Samsung Keyboard");
             tap(root, "Apply settings");
             assertTrue(preferences.numberRow());
-            assertFalse(preferences.hideMicWhileTyping());
+            assertTrue(preferences.hideMicWhileTyping());
         }
     }
 
