@@ -52,8 +52,12 @@ final class ChatAssistant {
     private static final String DYNAMIC="dynamic_agent_client";
     private static final String REVOKE=ISSUER+"/api/accounts/oauth/revoke";
     private ChatAssistant(Context context){app=context;}
+    static synchronized ChatAssistant shared(Context context){
+        if(instance==null)instance=new ChatAssistant(context.getApplicationContext());
+        return instance;
+    }
     static ChatAssistant attach(Activity a,WebView w){
-        if(instance==null)instance=new ChatAssistant(a.getApplicationContext());
+        shared(a);
         instance.activity=a;instance.web=w;instance.resumed=false;
         return instance;
     }
@@ -393,6 +397,34 @@ final class ChatAssistant {
                 catch(Exception ex){if(i==1)throw new Notice("Signed out on this phone. Couldn’t confirm revocation. Review access in ChatGPT.");}
             }
         }finally{clear(p);}
+    }
+    // Called only from the review screen after an explicit request. No WebView
+    // or IME access. Reuse the selected identity and never start sign-in here.
+    void correctDictation(DictationPlan client, PlanProtocol call, String text,
+            java.util.function.BiConsumer<String,String> callback){
+        int ticket=version.get();
+        final String saved=prefs(app).getString("accounts",null);
+        worker.execute(()->{
+            if(!client.current(call))return;
+            String reply=null,error=null;
+            try{
+                if(saved==null)throw new Notice("Connect ChatGPT in We Board to use cleanup. You can still insert the original.");
+                if(ticket!=version.get()||!saved.equals(prefs(app).getString("accounts",null)))
+                    throw new Notice("Account changed. Check the selected account and try again.");
+                load();
+                if(!hasPlan(current()))throw new Notice("Check the ChatGPT connection in We Board settings. Your draft is still here.");
+                String token=access();
+                if(!client.current(call))return;
+                JSONArray models=catalog(call.request(API+"/models",token,null,false),false);
+                if(models.length()==0)throw new Notice("No text model is available for this account.");
+                if(ticket!=version.get())throw new Notice("Account changed. Please try again.");
+                if(!client.current(call))return;
+                reply=DictationPlan.clean(call,token,models.getJSONObject(0).getString("slug"),text);
+                if(ticket!=version.get()){reply=null;error="Account changed. The original text is still here.";}
+            }catch(Notice notice){error=notice.getMessage();}
+            catch(Exception e){error="Could not clean up the dictation. Your original text is still here.";}
+            client.show(call,callback,reply,error);
+        });
     }
     private void discoverText()throws Exception{
         stage="Load models";

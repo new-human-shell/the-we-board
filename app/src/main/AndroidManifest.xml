@@ -31,6 +31,12 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".DictationActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
+        <activity
             android:name=".MediaPickerActivity"
             android:exported="false"
             android:excludeFromRecents="true"

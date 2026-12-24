@@ -77,6 +77,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
     private KeyboardPanel panel;
     private FloatingKeyboard floating;
     private final MediaPicker mediaPicker = new MediaPicker();
+    private final DictationSession dictation = new DictationSession(this);
     private final Conversion conversion = new Conversion();
     private TypingModel typing;
     private String layout;
@@ -253,7 +254,9 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
                 || variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS;
         noLearning = sensitive || info != null && (info.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0;
         mediaPicker.onEditor(this, !sensitive && !numeric);
+        dictation.onEditor(info);
         if (panel != null) {
+            panel.setVoiceAllowed(DictationSession.eligible(info));
             panel.setSensitive(sensitive);
             panel.setRawMode(rawMode);
             panel.setInputKind(inputClass == InputType.TYPE_CLASS_PHONE ? 2 : numeric ? 1 : 0);
@@ -291,6 +294,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
     }
 
     @Override public void onFinishInputView(boolean finishingInput) {
+        dictation.onLeavingEditor();
         commitRaw();
         clearContext();
         resetComposition();
@@ -299,6 +303,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
     }
 
     @Override public void onFinishInput() {
+        dictation.onLeavingEditor();
         // Android may already have switched editors here. Never insert old text into a new one.
         sessionId++;
         clearContext();
@@ -878,7 +883,14 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
 
+    boolean allowsDictation() {
+        return !destroyed && preferences != null && preferences.voiceTyping()
+                && !preferences.incognito() && !sensitive && !noLearning && !numeric;
+    }
+
     @Override public void onTool(String id) {
+        if ("voice".equals(id) && (!allowsDictation()
+                || !DictationSession.eligible(getCurrentInputEditorInfo()))) return;
         if (id.equals("languages") || id.equals("keyboard_resize") || id.equals("toolbar")) {
             String page = switch (id) {
                 case "languages" -> SettingsActivity.OPEN_LANGUAGES;
@@ -936,21 +948,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
             case "floating_keyboard" -> { if (floating != null) floating.toggle(); }
             case "signboard" -> ScanText.sign(this, connection.getSelectedText(0));
             case "ocr" -> ScanText.open(this);
-            case "voice" -> {
-                if (!preferences.voiceTyping()) return;
-                InputMethodManager manager = getSystemService(InputMethodManager.class);
-                if (Build.VERSION.SDK_INT >= 28 && manager != null) {
-                    for (android.view.inputmethod.InputMethodInfo ime : manager.getEnabledInputMethodList()) {
-                        for (InputMethodSubtype subtype : manager.getEnabledInputMethodSubtypeList(ime, true)) {
-                            if ("voice".equals(subtype.getMode())) {
-                                switchInputMethod(ime.getId(), subtype);
-                                return;
-                            }
-                        }
-                    }
-                }
-                onSwitchIme();
-            }
+            case "voice" -> dictation.open();
             case "share" -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND)
                     .setType("text/plain").putExtra(Intent.EXTRA_TEXT, "https://github.com/new-human-shell/the-we-board"),
                     "Share We Board").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -1075,6 +1073,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
 
     @Override public void onDestroy() {
         destroyed = true;
+        dictation.close();
         mediaPicker.close();
         sessionId++;
         if (preferences != null) preferences.shared().unregisterOnSharedPreferenceChangeListener(preferenceListener);

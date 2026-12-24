@@ -114,7 +114,7 @@ public final class ImePreferences {
     public boolean flickSymbols() { return bool("flick_symbols", false); }
     public boolean autoSpace() { return bool("auto_space", false); }
     public boolean voiceTyping() { return bool("voice_typing", true); }
-    public boolean hideMicWhileTyping() { return bool(HIDE_MIC_WHILE_TYPING, true); }
+    public boolean hideMicWhileTyping() { return bool(HIDE_MIC_WHILE_TYPING, false); }
     public boolean clipboardEnabled() { return bool("clipboard_enabled", true); }
     public float fontScale() { return integer("font_size", 100) / 100f; }
     public String fontFamily() { return string("font_family", "sans-serif"); }

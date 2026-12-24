@@ -136,6 +136,7 @@ public final class KeyboardPanel extends LinearLayout {
     private boolean expanded;
     private boolean rawMode;
     private boolean sensitive;
+    private boolean voiceAllowed = true;
     private boolean dark;
     private boolean borders;
     private int backgroundColor;
@@ -290,6 +291,12 @@ public final class KeyboardPanel extends LinearLayout {
         if (spaceKey != null) spaceKey.setText(spaceLabel());
     }
 
+    public void setVoiceAllowed(boolean value) {
+        if (voiceAllowed == value) return;
+        voiceAllowed = value;
+        refreshTop();
+    }
+
     public void setSensitive(boolean value) {
         if (sensitive == value) return;
         sensitive = value;
@@ -361,8 +368,9 @@ public final class KeyboardPanel extends LinearLayout {
         FrameLayout bar = new FrameLayout(getContext());
         topBar.addView(bar, new LayoutParams(0, LayoutParams.MATCH_PARENT, 1));
         microphone = icon(Kind.MIC, "Voice typing", () -> listener.onTool("voice"));
-        microphone.setBackground(new InsetDrawable(background(keyColor, 24), dp(5), dp(6), dp(5), dp(6)));
-        topBar.addView(microphone, new LayoutParams(dp(44), LayoutParams.MATCH_PARENT));
+        microphone.setInk(accentForeground);
+        microphone.setBackground(new InsetDrawable(background(accentColor, 24), dp(4), dp(4), dp(4), dp(4)));
+        topBar.addView(microphone, new LayoutParams(dp(48), LayoutParams.MATCH_PARENT));
         privateLabel = stripLabel(14);
         privateLabel.setText(R.string.private_field);
         privateLabel.setContentDescription("Dictionary disabled in this private field");
@@ -434,11 +442,13 @@ public final class KeyboardPanel extends LinearLayout {
         if (toolbar == null) return;
         boolean composing = !toolsVisible && (!query.isEmpty() || !candidates.isEmpty())
                 && !sensitive && !rawMode && inputKind == 0;
-        top.setVisibility(preferences.showSuggestions() || toolsVisible || dictionary
+        boolean voice = voiceAllowed && preferences.voiceTyping() && !preferences.incognito()
+                && !sensitive && inputKind == 0 && !expanded;
+        top.setVisibility(voice || preferences.showSuggestions() || toolsVisible || dictionary
                 || layout.startsWith("zh-") || "ja-JP".equals(layout) ? VISIBLE : GONE);
         boolean typing = composing && !query.isEmpty();
         toolsKey.setVisibility(typing ? GONE : VISIBLE);
-        microphone.setVisibility(preferences.voiceTyping() && !sensitive && !expanded
+        microphone.setVisibility(voice
                 && (!typing || !preferences.hideMicWhileTyping()) ? VISIBLE : GONE);
         privateLabel.setVisibility(sensitive ? VISIBLE : GONE);
         boolean grid = dictionary && typing || layout.startsWith("zh-") || "ja-JP".equals(layout);
@@ -494,7 +504,7 @@ public final class KeyboardPanel extends LinearLayout {
         if (viewport == 0) {
             int topWidth = availableWidth() - surface.getPaddingLeft() - surface.getPaddingRight();
             viewport = topWidth - (toolsKey.getVisibility() == VISIBLE ? dp(42) : 0)
-                    - (microphone.getVisibility() == VISIBLE ? dp(44) : 0)
+                    - (microphone.getVisibility() == VISIBLE ? dp(48) : 0)
                     - (expandKey.getVisibility() == VISIBLE ? dp(TOOL_WIDTH) : 0);
         }
         sizeSuggestions(viewport);

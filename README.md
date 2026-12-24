@@ -65,9 +65,14 @@ signboard. Use Clipboard to paste or explicitly pin one clip. Remove it in
 
 Writing tools change the case or spacing
 of selected text. Translate opens Google Translate without sending editor text.
-Scan text opens Google Lens if installed. The microphone uses an enabled voice
-keyboard. GIF and Sticker use Android's file picker in editors that accept
+Scan text opens Google Lens if installed. The microphone opens We Board dictation. GIF and Sticker use Android's file picker in editors that accept
 images. These tools depend on the receiving app and installed services.
+
+## Dictation
+
+Tap the microphone on We Board to dictate into an ordinary text field. Android handles speech recognition and may use a network service, depending on the provider. You can add another phrase, edit the draft or insert it without using ChatGPT. Private fields and fields that disallow dictation are excluded.
+
+**Clean up with ChatGPT** sends the draft text through We Board’s selected account. It can use credits. Audio, field contents and clipboard data are excluded. Review the result and restore the original wording if needed. Tap **Return to insert**, then confirm **Insert** on the keyboard. We Board never presses Send.
 
 ## Optional agent tools on Android
 
@@ -124,7 +129,7 @@ Tap a suggestion to insert it or open the chevron for every match.
 Exact mappings keep their literal spelling on Space by default. **Typing & candidates →
 Space selects exact matches** turns on conversion with Space. A word suggestion adds
 a space. Punctuation replaces that space. After autocorrection, tap Backspace once to
-restore your spelling. **Voice typing → Hide microphone while typing** is on by default.
+restore your spelling. **Voice typing → Hide microphone while typing** is off by default. Existing choices are kept.
 The tools button returns when you finish the word. All the sections below are under **We Board**.
 
 ## Suggestion languages
