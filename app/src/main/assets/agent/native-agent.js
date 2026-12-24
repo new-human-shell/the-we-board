@@ -20,26 +20,13 @@
     numberRow: bool, keyBorders: bool, symbolHints: bool, keyPreview: bool,
     autoCorrect: bool, autoCapitalize: bool, doubleSpacePeriod: bool, glideTyping: bool
   };
-  const examples = [
-    {ask:'Add shortcuts for a greeting and a family emoji. Give Connect agent a new title and subtitle when connected.',
-     tool:{title:'Quick replies',place:'home',blocks:[],options:{
-       rows:[[{label:'Hello',text:'Hello there! ',width:2},'👨‍👩‍👧','❤️'],['→','…','≈','±']],
-       ui:[{target:'agent',when:'connected',title:'Workshop',subtitle:'Talk to my agent',size:22,subtitleSize:12}]}}},
 
-    {ask:'Add a row of math symbols above my letters and make the Enter key orange.',
-     tool:{title:'Math keys',place:'home',options:{symbols:'±×÷≠≤≥∑∫π∞',accent:'#FFAD54'},
-       blocks:[{type:'text',text:'One tap per symbol. The extra row stays hidden in private fields.'}]}},
-    {ask:'Make the keys taller and rounder with large letters and no pop-ups.',
-     tool:{title:'Big keys',place:'home',options:{keyHeight:58,cornerRadius:16,fontPercent:120,keyPreview:false},
-       blocks:[{type:'value',label:'Key height',unit:'dp',expr:'height'},
-         {type:'value',label:'Font size',unit:'%',expr:'typeSize'}]}}
-  ];
   const targets = ['agent','globe','preferences','theme','corrections','glide','voice','emoji','clipboard','dictionary','help','about'];
   const guide = [
     'We Board can change the actual Android settings controls and insert literal text with custom keys. Use these options directly with blocks:[] instead of demonstration cards or instructions.',
     'options.rows: array of 1-3 keyboard rows, each an array of 1-10 keys. A key is a short string (same label and output) or {label,text,width?,color?,background?}. label up to 12 Unicode code points. text 1-100 literal code points, including spaces or emoji sequences. width 1..3 relative weight. Colors #RRGGBB. No newlines or control characters. New rows append, only the newest 3 are shown. Keep legacy symbols for plain single symbols only. Custom keys are suppressed on private and numeric keyboards.',
     'options.ui: array of up to 24 overrides for existing settings buttons. Each {target,when?,title?,subtitle?,size?,subtitleSize?,color?,subtitleColor?}. Targets '+targets.join(', ')+'. Use agent for Connect agent. when is connected, disconnected or always (default). title ≤60 code points, subtitle ≤100 or empty to remove it. size 12..32, subtitleSize 10..24, integers in sp. Colors #RRGGBB. Use separate title and subtitle, never line breaks. Keep current actions.',
-    'Example: {"title":"Connected tools","place":"home","options":{"ui":[{"target":"agent","when":"connected","title":"Workshop","size":24,"subtitle":"Design tools","subtitleSize":12}],"rows":[["★",{"label":"Hello","text":"Hello there! ","width":2}]]},"blocks":[]}.'
+
   ].join('\n');
   const valid = (v,n) => typeof v==='string' && !!v.trim() && Array.from(v).length<=n &&
     !/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(v);
@@ -136,7 +123,7 @@
     return true;
   }
   Workshop.setup({
-    name:host.name(), places:{home:'My tools in We Board settings'}, metrics, options, examples,
+    name:host.name(), places:{home:'My tools in We Board settings'}, metrics, options, 
     read:()=>JSON.parse(host.read()),
     actions:{settings:{label:'Return to keyboard settings',run:()=>host.close()}},
     apply, merge, preview, guide, check, connection
