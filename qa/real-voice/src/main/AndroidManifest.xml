@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.RECORD_AUDIO" />
+  <application android:label="Offline dictation check" android:theme="@android:style/Theme.Material.Light">
+    <activity android:name=".Editor" android:exported="true" android:windowSoftInputMode="stateAlwaysVisible" />
+    <service android:name=".VoiceService" android:exported="true" android:permission="android.permission.BIND_SPEECH_RECOGNITION_SERVICE">
+      <intent-filter><action android:name="android.speech.RecognitionService" /></intent-filter>
+      <meta-data android:name="android.speech" android:resource="@xml/recognizer" />
+    </service>
+  </application>
+</manifest>

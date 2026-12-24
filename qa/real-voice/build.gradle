@@ -1,0 +1,15 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'org.rootenterprise.voiceqa'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'org.rootenterprise.voiceqa'
+        minSdk 26
+        targetSdk 32
+        ndk { abiFilters 'x86_64' }
+    }
+}
+dependencies {
+    implementation 'net.java.dev.jna:jna:5.18.1@aar'
+    implementation 'com.alphacephei:vosk-android:0.3.75@aar'
+}

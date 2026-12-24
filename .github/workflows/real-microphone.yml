@@ -1,0 +1,61 @@
+name: Verify Android keyboard dictation with recorded speech
+on:
+  push:
+    branches: [checks/2026-12-23-real-microphone]
+    paths: ['qa/real-voice/**', '.github/workflows/real-microphone.yml']
+permissions:
+  contents: read
+jobs:
+  dictate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    env:
+      PULSE_SOURCE: qa_microphone.monitor
+      QEMU_AUDIO_DRV: pa
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Prepare the recorded phrase and offline acoustic model
+        run: |
+          set -eu
+          sudo apt-get update -qq
+          sudo apt-get install -y pulseaudio pulseaudio-utils ffmpeg
+          curl -fsSL --retry 2 https://raw.githubusercontent.com/cmusphinx/pocketsphinx/f20ff1b7a5db64c5e892a798479e20df86e79a35/test/data/goforward.raw -o /tmp/goforward.raw
+          echo 'f15c60ec54059d8b66e410d0064945a0b0a04ea56e1ddca1958e493c0cf70e71  /tmp/goforward.raw' | sha256sum -c -
+          ffmpeg -v error -f s16le -ar 16000 -ac 1 -i /tmp/goforward.raw /tmp/go-forward.wav
+          mkdir -p qa/real-voice/src/main/assets
+          curl -fsSL --retry 2 https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip -o qa/real-voice/src/main/assets/model.zip
+          echo '30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498  qa/real-voice/src/main/assets/model.zip' | sha256sum -c -
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=qa_microphone rate=48000 channels=1
+          pactl set-default-source qa_microphone.monitor
+          test -e /dev/kvm && sudo chmod a+rw /dev/kvm
+      - name: Build unchanged keyboard code and the offline test speech service
+        run: |
+          set -eu
+          echo "include ':qa:real-voice'" >> settings.gradle
+          ./gradlew -PpreviewCode=115 :app:assembleRelease :qa:real-voice:assembleDebug
+          sdk="$ANDROID_HOME/build-tools/35.0.0"
+          "$sdk/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --key-pass pass:android --out /tmp/board-voice-test.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          "$sdk/aapt" dump badging /tmp/board-voice-test.apk | head -1
+      - name: Speak into the emulator microphone and read the original edit field
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none -allow-host-audio
+          script: python3 qa/real-voice/device.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: real-microphone-receipt
+          path: mic-proof.json
+          retention-days: 7
