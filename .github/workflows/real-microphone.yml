@@ -34,6 +34,8 @@ jobs:
           echo '30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498  qa/real-voice/src/main/assets/model.zip' | sha256sum -c -
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=qa_microphone rate=48000 channels=1
+          pactl load-module module-null-sink sink_name=qa_device_output rate=48000 channels=2
+          pactl set-default-sink qa_device_output
           pactl set-default-source qa_microphone.monitor
           test -e /dev/kvm && sudo chmod a+rw /dev/kvm
       - name: Build unchanged keyboard code and the offline test speech service
