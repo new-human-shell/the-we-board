@@ -20,6 +20,7 @@ import java.util.ArrayList;
 public final class VoiceService extends RecognitionService {
     private volatile boolean active;
     @Override protected void onStartListening(Intent intent, Callback callback) {
+        Log.i("MicProof","Speech service opened for " + callback.getCallingUid());
         active=true;
         Context callerContext=createContext(new ContextParams.Builder().setNextAttributionSource(callback.getCallingAttributionSource()).build());
         AudioRecord input=null;
