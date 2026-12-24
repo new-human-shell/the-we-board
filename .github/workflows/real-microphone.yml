@@ -24,6 +24,10 @@ jobs:
       - name: Prepare the recorded phrase and offline acoustic model
         run: |
           set -eu
+          python3 -m venv /tmp/voice-grpc
+          /tmp/voice-grpc/bin/pip install -q grpcio-tools==1.76.0
+          curl -fsSL --retry 2 'https://android.googlesource.com/platform/tools/base/+/ab4459ece0339d9d9a2ad0ef3f7b3fbbab8802da/emulator/proto/emulator_controller.proto?format=TEXT' | base64 -d > /tmp/emulator_controller.proto
+          /tmp/voice-grpc/bin/python -m grpc_tools.protoc -I/tmp --python_out=/tmp --grpc_python_out=/tmp /tmp/emulator_controller.proto
           sudo apt-get update -qq
           sudo apt-get install -y pulseaudio pulseaudio-utils ffmpeg
           curl -fsSL --retry 2 https://raw.githubusercontent.com/cmusphinx/pocketsphinx/f20ff1b7a5db64c5e892a798479e20df86e79a35/test/data/goforward.raw -o /tmp/goforward.raw
@@ -59,7 +63,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none -allow-host-audio
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none -grpc 8554 -grpc-use-token
           script: |
             python3 qa/real-voice/device.py recorded
             python3 qa/real-voice/device.py microphone
