@@ -1,0 +1,54 @@
+name: Seal the private We Board voice test utilities
+on:
+  push:
+    branches: [checks/2026-12-23-private-voice-fixture]
+    paths: ['qa/real-voice/**', '.github/workflows/private-voice-fixture.yml']
+permissions:
+  contents: read
+jobs:
+  build_voice_fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Build only the offline test editor, recognition service and keyboard window probe
+        run: |
+          set -eu
+          umask 077
+          assets=qa/real-voice/src/main/assets
+          mkdir -p "$assets"
+          curl -fsSL --retry 2 https://raw.githubusercontent.com/cmusphinx/pocketsphinx/f20ff1b7a5db64c5e892a798479e20df86e79a35/test/data/goforward.raw -o "$assets/goforward.raw"
+          curl -fsSL --retry 2 https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip -o "$assets/model.zip"
+          echo "f15c60ec54059d8b66e410d0064945a0b0a04ea56e1ddca1958e493c0cf70e71  $assets/goforward.raw" | sha256sum -c -
+          echo "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498  $assets/model.zip" | sha256sum -c -
+          echo "include ':qa:real-voice', ':qa:real-voice:probe'" >> settings.gradle
+          ./gradlew :qa:real-voice:assembleDebug :qa:real-voice:probe:assembleDebug
+          sdk="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir -p "$RUNNER_TEMP/voice-tools"
+          cp qa/real-voice/build/outputs/apk/debug/real-voice-debug.apk "$RUNNER_TEMP/voice-tools/voice-editor.apk"
+          cp qa/real-voice/probe/build/outputs/apk/debug/probe-debug.apk "$RUNNER_TEMP/voice-tools/voice-probe.apk"
+          for apk in "$RUNNER_TEMP/voice-tools/"*.apk; do
+            "$sdk/apksigner" verify "$apk"
+            "$sdk/aapt" dump permissions "$apk" > "$RUNNER_TEMP/perms"
+            if grep -q 'android.permission.INTERNET' "$RUNNER_TEMP/perms"; then exit 1; fi
+          done
+          openssl x509 -in qa/real-voice/test-recipient.pem -outform DER -out "$RUNNER_TEMP/cert.der"
+          echo "012bf63de4e63ffe5209de4997897fd847f44b43dc1bd9a45de8368b62831f2d  $RUNNER_TEMP/cert.der" | sha256sum -c -
+          cd "$RUNNER_TEMP/voice-tools"
+          sha256sum voice-editor.apk voice-probe.apk
+          zip -0q "$RUNNER_TEMP/voice-tools.zip" voice-editor.apk voice-probe.apk
+          openssl cms -encrypt -binary -aes-256-cbc -outform DER -in "$RUNNER_TEMP/voice-tools.zip" -out "$RUNNER_TEMP/voice-tools.cms" "$GITHUB_WORKSPACE/qa/real-voice/test-recipient.pem"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sealed-offline-voice-tools
+          path: ${{ runner.temp }}/voice-tools.cms
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error

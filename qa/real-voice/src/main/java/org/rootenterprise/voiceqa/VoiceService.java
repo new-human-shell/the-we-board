@@ -57,6 +57,7 @@ public final class VoiceService extends RecognitionService {
                 if (decoder.acceptWaveForm(pcm,read)) transcription=new JSONObject(decoder.getResult()).optString("text");
                 else if (captured>=rate*14) transcription=new JSONObject(decoder.getFinalResult()).optString("text");
                 if (transcription!=null && !transcription.trim().isEmpty()) {
+                    Editor.noteRecognition(transcription);
                     Log.i("MicProof","OFFLINE_ASR=" +transcription+" peak="+peak+" samples="+captured);
                     ArrayList<String> results=new ArrayList<>(); results.add(transcription);
                     Bundle out=new Bundle();out.putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION,results);
