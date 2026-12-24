@@ -22,8 +22,8 @@ for root in paths:
 if len(settings) != 1:
     sys.exit('Could not identify this runner’s protected emulator control channel.')
 audio = Path('/tmp/goforward.raw').read_bytes()
-audio = bytes(16000) + audio + bytes(48000)
-fmt = AudioFormat(samplingRate=16000, channels=AudioFormat.Mono, format=AudioFormat.AUD_FMT_S16)
+audio = bytes(16000) + audio + bytes(24000)
+fmt = AudioFormat(samplingRate=16000, channels=AudioFormat.Mono, format=AudioFormat.AUD_FMT_S16, mode=AudioFormat.MODE_REAL_TIME)
 def packets():
     for start in range(0, len(audio), 640):
         chunk = audio[start:start+640]
@@ -32,7 +32,7 @@ def packets():
 with grpc.secure_channel('127.0.0.1:8554', grpc.local_channel_credentials()) as channel:
     stub = EmulatorControllerStub(channel)
     try:
-        stub.injectAudio(packets(), metadata=(('authorization', 'Bearer ' + settings[0]['grpc.token']),), timeout=11)
+        stub.injectAudio(packets(), metadata=(('authorization', 'Bearer ' + settings[0]['grpc.token']),), timeout=9)
     except grpc.RpcError as failure:
         sys.exit('Virtual microphone returned ' + failure.code().name)
 print('Submitted the real recording to the disposable Android virtual microphone.')

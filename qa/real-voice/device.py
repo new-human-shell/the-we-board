@@ -42,7 +42,9 @@ if not button:
     raise RuntimeError('Microphone control unavailable: '+probe)
 if 'clicked=true' not in probe: adb('shell','input','tap',button[1],button[2])
 if mode=='microphone':
-    wait_log('MIC_READY');cmd('/tmp/voice-grpc/bin/python','qa/real-voice/inject-recording.py')
+    wait_log('MIC_READY')
+    delivery=subprocess.run(['/tmp/voice-grpc/bin/python','qa/real-voice/inject-recording.py'],check=False)
+    print('Virtual audio stream exit:',delivery.returncode,flush=True)
 else: wait_log('FIXTURE_READY')
 trace=wait_log('OFFLINE_ASR=',30); match=re.search(r'OFFLINE_ASR=(.*?) peak=(\d+) samples=(\d+)',trace);assert match,trace
 value=match[1];assert value.lower()=='go forward ten meters' and int(match[2])>0,match.groups()
