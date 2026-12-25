@@ -27,3 +27,38 @@ jobs:
             -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData \
             CODE_SIGNING_ALLOWED=NO build
           test -d DerivedData/Build/Products/Debug-iphonesimulator/WeBoard.app/PlugIns/WeBoardKeyboard.appex
+
+      - name: Package device build for signing
+        run: |
+          set -eu
+          xcodebuild -project WeBoard.xcodeproj -scheme WeBoard -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath Device CODE_SIGNING_ALLOWED=NO build
+          mkdir -p packaged/Payload
+          ditto Device/Build/Products/Release-iphoneos/WeBoard.app packaged/Payload/WeBoard.app
+          cd packaged
+          ditto -c -k --keepParent Payload ../we-board-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: we-board-ios-device
+          path: ios/we-board-unsigned.ipa
+          if-no-files-found: error
+  publish:
+    needs: simulator
+    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: we-board-ios-release
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: we-board-ios-device
+      - name: Publish unsigned device build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          if ! gh release view ios-build -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create ios-build -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title 'iOS device build' --notes 'Unsigned iPhone build for ad hoc signing.'
+          fi
+          gh release upload ios-build -R "$GITHUB_REPOSITORY" we-board-unsigned.ipa --clobber
