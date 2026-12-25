@@ -6,6 +6,9 @@ struct WorkshopScreen: UIViewControllerRepresentable {
     let onClose: () -> Void
     func makeUIViewController(context: Context) -> WorkshopController { WorkshopController(onClose: onClose) }
     func updateUIViewController(_ controller: WorkshopController, context: Context) {}
+    static func dismantleUIViewController(_ controller: WorkshopController, coordinator: ()) {
+        controller.disconnect()
+    }
 }
 
 final class WorkshopController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply, UIDocumentPickerDelegate {
@@ -36,6 +39,12 @@ final class WorkshopController: UIViewController, WKNavigationDelegate, WKUIDele
                 in: nil, in: .page, completionHandler: nil)
         }
         web.loadFileURL(entry, allowingReadAccessTo: Bundle.main.resourceURL!)
+    }
+    func disconnect() {
+        web?.configuration.userContentController.removeScriptMessageHandler(forName: "workshop", contentWorld: .page)
+        web?.stopLoading()
+        plan?.command("cancel", payload: "{}")
+        cleanup()
     }
     private func trusted(_ frame: WKFrameInfo) -> Bool { frame.isMainFrame && frame.request.url?.standardizedFileURL == entry.standardizedFileURL }
 
