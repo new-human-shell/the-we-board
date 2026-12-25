@@ -68,6 +68,11 @@ final class WorkshopController: UIViewController, WKNavigationDelegate, WKUIDele
                 guard let op = b["op"] as? String, let payload = b["payload"] as? String, payload.utf8.count < 180000 else { throw SetupError.invalidFile }
                 plan.command(op, payload: payload)
                 replyHandler(true,nil)
+            case "page":
+                guard presentedViewController == nil, let html = b["html"] as? String, html.utf8.count <= 192000,
+                      let title = b["title"] as? String else { throw SetupError.invalidFile }
+                present(UINavigationController(rootViewController: FeaturePage(title:String(title.prefix(90)), html:html)), animated:true)
+                replyHandler(true,nil)
             case "close": replyHandler(true,nil); onClose()
             case "import":
                 guard presentedViewController == nil, importReply == nil else { throw SetupError.invalidFile }

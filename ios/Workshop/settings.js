@@ -3,6 +3,14 @@ const native = body=>window.webkit.messageHandlers.workshop.postMessage(body);
 const status = s=>document.getElementById('applied').textContent=s;
 const emit=(name,detail)=>window.dispatchEvent(new CustomEvent(name,{detail}));
 window.Plan={command:(op,payload)=>native({action:'plan',op,payload}).catch(error=>emit('plan-result',{type:op,message:String(error)}))};
+window.NativeCapabilities={
+  describe:()=>JSON.stringify({version:1,operations:['page'],schemas:{page:{title:'text',html:'document'}},permissions:[],services:[],providers:[],sensors:[],intents:[]}),
+  request:async(token,raw)=>{
+    try{const r=JSON.parse(raw);if(r.op!=='page')throw Error('Unsupported iOS action.');
+      const value=await native({action:'page',title:r.title,html:r.html});emit('native-capability',{token,ok:true,value});
+    }catch(e){emit('native-capability',{token,ok:false,error:{message:e.message||String(e)}});}
+  }
+};
 window.Snippets={exportFile:contents=>native({action:'export',contents}).catch(e=>status(String(e))),
   importFile:async()=>{try{emit('snippet-file',{json:await native({action:'import'})});}catch(e){emit('snippet-file',{message:String(e)});}}};
 const bool=[true,false],colors=s=>typeof s==='string'&&/^#[0-9a-f]{6}$/i.test(s);

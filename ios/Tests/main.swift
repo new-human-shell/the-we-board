@@ -78,7 +78,7 @@ precondition(strip == ["girls", "girly", "𒊩"])
 print("Settings transfer, profiles, private shortcuts and typing tests passed.")
 
 
-let keyboardJSON = #"{"numberRow":true,"autoCorrect":false,"rows":[["𒊩",{"label":"Hello","text":"Hello, World!","width":2,"color":"#ff7700"}]],"theme":"dark"}"#
+let keyboardJSON = ##"{"numberRow":true,"autoCorrect":false,"rows":[["𒊩",{"label":"Hello","text":"Hello, World!","width":2,"color":"#ff7700"}]],"theme":"dark"}"##
 let layer = try JSONDecoder().decode(KeyboardLayer.self, from: Data(keyboardJSON.utf8))
 try layer.validate()
 var base = Settings(.apple)
@@ -87,7 +87,7 @@ let active = layer.apply(to: base)
 precondition(active[.numbers] && !active[.correction] && active.shortcuts == base.shortcuts)
 precondition(layer.rows?[0][1].text == "Hello, World!" && layer.rows?[0][1].width == 2)
 precondition(KeyboardLayer().apply(to: base) == base)
-for invalid in [#"{"keyHeight":999}"#, #"{"rows":[[{"label":"x","text":"y","width":0}]]}"#, #"{"accent":"#f00"}"#] {
+for invalid in [##"{"keyHeight":999}"##, ##"{"rows":[[{"label":"x","text":"y","width":0}]]}"##, ##"{"accent":"#f00"}"##] {
     let l = try JSONDecoder().decode(KeyboardLayer.self, from: Data(invalid.utf8))
     do { try l.validate(); preconditionFailure("Invalid keyboard change accepted") } catch {}
 }
