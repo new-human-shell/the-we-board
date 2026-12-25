@@ -27,3 +27,8 @@ The portable tests use Swift and Foundation. They also run on Linux. The macOS w
 For device builds, set `WEBOARD_ID` in `project.yml` to a bundle identifier controlled by the signing team before generating the project. Register the matching App Group `group.<WEBOARD_ID>` and enable it for both the app and its `.keyboard` extension. Open the generated project and choose the same signing team for both targets.
 
 On a device, check first launch and cancellation, import a file with a disabled number row, save, switch keyboards and verify the row disappears. Add a personal shortcut and check it beside ordinary suggestions. Confirm correction and backspace, check globe switching, and test a password and email field for suppressed suggestions.
+
+
+## Agent workshop
+
+Open Connect agent in the container app to add tools, custom key rows and keyboard settings. You can preview a request, install it, turn individual snippets off, restore a version or move snippets with a JSON export. The app uses browser sign-in and stores credentials in its own Keychain. The keyboard extension reads the applied settings from the App Group when opened. It has no account bridge. Text from another app and the keyboard's personal shortcuts stay out of agent requests.

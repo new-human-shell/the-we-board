@@ -15,7 +15,15 @@ targets:
   WeBoard:
     type: application
     platform: iOS
-    sources: [App, Shared]
+    sources:
+      - path: App
+      - path: Shared
+      - path: Workshop
+        type: folder
+        buildPhase: resources
+      - path: ../app/src/main/assets/agent
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: WeBoardKeyboard
         embed: true
@@ -63,3 +71,4 @@ schemes:
     build:
       targets:
         WeBoard: all
+

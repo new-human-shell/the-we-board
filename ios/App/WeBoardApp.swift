@@ -25,6 +25,7 @@ private struct SetupView: View {
     @State private var saved: Settings?
     @State private var draft = Settings()
     @State private var reviewing = false
+    @State private var workshop = false
     @State private var status = ""
     @State private var choosing = false
     @State private var exporting = false
@@ -39,6 +40,9 @@ private struct SetupView: View {
                 if reviewing {
                     review
                 } else {
+                    Section("Agent workshop") {
+                        Button("Connect agent · My tools") { workshop = true }
+                    }
                     if saved == nil {
                         Section {
                             Text("Match your current keyboard?").font(.title2.bold())
@@ -105,6 +109,9 @@ private struct SetupView: View {
                 guard !loaded else { return }
                 loaded = true
                 do { saved = try AppGroup.read() } catch { self.error = error.localizedDescription }
+            }
+            .sheet(isPresented: $workshop) {
+                WorkshopScreen(onClose: { workshop = false })
             }
             .fileImporter(isPresented: $choosing, allowedContentTypes: [.json]) { result in
                 do {
@@ -175,3 +182,4 @@ private struct SetupView: View {
         } catch { self.error = error.localizedDescription }
     }
 }
+

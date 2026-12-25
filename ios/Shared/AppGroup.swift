@@ -16,10 +16,26 @@ enum AppGroup {
         return try JSONDecoder().decode(Settings.self, from: Data(contentsOf: file))
     }
 
+    static func layer() throws -> KeyboardLayer {
+        let file = try url().deletingLastPathComponent().appendingPathComponent("agent-layer.json")
+        guard FileManager.default.fileExists(atPath: file.path) else { return KeyboardLayer() }
+        return try JSONDecoder().decode(KeyboardLayer.self, from: Data(contentsOf: file))
+    }
+
     #if !KEYBOARD_EXTENSION
+        static func setLayer(_ raw: String) throws {
+            let data = Data(raw.utf8)
+            guard data.count <= Settings.maxBytes else { throw SetupError.tooLarge }
+            let layer = try JSONDecoder().decode(KeyboardLayer.self, from: data)
+            try layer.validate()
+            let file = try url().deletingLastPathComponent().appendingPathComponent("agent-layer.json")
+            try data.write(to: file, options: [.atomic, .completeFileProtection])
+        }
+
         static func save(_ settings: Settings) throws {
             _ = try settings.mappings()
             try JSONEncoder().encode(settings).write(to: url(), options: .atomic)
         }
     #endif
 }
+

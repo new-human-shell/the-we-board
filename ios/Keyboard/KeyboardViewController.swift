@@ -2,6 +2,15 @@ import UIKit
 
 final class KeyboardViewController: UIInputViewController {
     private var settings = Settings()
+    private var layer = KeyboardLayer()
+    private var literals = [UIButton: String]()
+    private var customRowViews = [UIStackView]()
+    private var customHeight: CGFloat { CGFloat(layer.keyHeight ?? 49) }
+    private func color(_ hex: String?) -> UIColor? {
+        guard let hex, hex.count == 7, let value = UInt32(hex.dropFirst(), radix: 16) else { return nil }
+        return UIColor(red: CGFloat(value >> 16) / 255, green: CGFloat((value >> 8) & 255) / 255,
+                       blue: CGFloat(value & 255) / 255, alpha: 1)
+    }
     private var personal = [String: [String]]()
     private var shortcuts = [String: String]()
     private var generation = 0
@@ -40,7 +49,14 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        settings = (try? AppGroup.read()) ?? Settings()
+        layer = (try? AppGroup.layer()) ?? KeyboardLayer()
+        settings = layer.apply(to: (try? AppGroup.read()) ?? Settings())
+        switch layer.theme {
+        case "dark", "slate": overrideUserInterfaceStyle = .dark
+        case "light": overrideUserInterfaceStyle = .light
+        default: overrideUserInterfaceStyle = .unspecified
+        }
+        view.backgroundColor = layer.theme == "slate" ? UIColor.darkGray : .systemGray5
         personal = (try? settings.mappings()) ?? [:]
         symbols = false
         buildRows()
@@ -98,6 +114,8 @@ final class KeyboardViewController: UIInputViewController {
 
     private func buildRows() {
         for row in rows.arrangedSubviews { row.removeFromSuperview() }
+        literals.removeAll()
+        customRowViews.removeAll()
         candidates = []
         letters = []
         shift = nil
@@ -109,6 +127,29 @@ final class KeyboardViewController: UIInputViewController {
                 return button
             }
             addRow(candidates)
+        }
+        if !symbols {
+            if let symbols = layer.symbols, !symbols.isEmpty {
+                let keys = symbols.prefix(10).map { literalButton(String($0), output: String($0)) }
+                customRowViews.append(addRow(keys))
+            }
+            for keys in layer.rows ?? [] {
+                let buttons = keys.map { k -> UIButton in
+                    let b = literalButton(k.label, output: k.text)
+                    if let c = color(k.color) { b.setTitleColor(c, for: .normal) }
+                    if let c = color(k.background) { b.backgroundColor = c }
+                    return b
+                }
+                let row = addRow(buttons)
+                if keys.contains(where: { ($0.width ?? 1) > 1 }), let first = buttons.first {
+                    row.distribution = .fill
+                    for (k, button) in zip(keys.dropFirst(), buttons.dropFirst()) {
+                        button.widthAnchor.constraint(equalTo: first.widthAnchor,
+                            multiplier: CGFloat(k.width ?? 1) / CGFloat(keys[0].width ?? 1)).isActive = true
+                    }
+                }
+                customRowViews.append(row)
+            }
         }
         if settings[.numbers] && !symbols { addRow(keys("1234567890")) }
         let toggle = makeKey(symbols ? (extra ? "123" : "#+=") : "⇧", action: #selector(toggleShift))
@@ -132,7 +173,7 @@ final class KeyboardViewController: UIInputViewController {
         globe.accessibilityLabel = "Switch keyboard"
         let space = makeKey("space", action: #selector(typeKey))
         let enter = makeKey("return", action: #selector(typeKey))
-        enter.backgroundColor = .systemBlue
+        enter.backgroundColor = color(layer.accent) ?? .systemBlue
         enter.setTitleColor(.white, for: .normal)
         let bottom = [mode, globe] + keys(",") + [space] + keys(".'") + [enter]
         let row = addRow(bottom)
@@ -141,7 +182,26 @@ final class KeyboardViewController: UIInputViewController {
             let width: CGFloat = button === enter ? 0.16 : (button === mode ? 0.14 : 0.094)
             button.widthAnchor.constraint(equalTo: row.widthAnchor, multiplier: width).isActive = true
         }
-        height.constant = CGFloat(rows.arrangedSubviews.count * 49 + 4)
+        updateCustomVisibility()
+    }
+
+    private func literalButton(_ label: String, output: String) -> UIButton {
+        let button = makeKey(label, action: #selector(insertLiteral(_:)))
+        literals[button] = output
+        return button
+    }
+
+    @objc private func insertLiteral(_ sender: UIButton) {
+        guard prose, let text = literals[sender] else { return }
+        textDocumentProxy.insertText(text)
+        undo = nil; lastSpace = nil
+        refresh()
+    }
+
+    private func updateCustomVisibility() {
+        for row in customRowViews { row.isHidden = !prose }
+        let visible = rows.arrangedSubviews.filter { !$0.isHidden }.count
+        height.constant = CGFloat(visible) * customHeight + 4
     }
 
     private func keys(_ text: String) -> [UIButton] {
@@ -166,8 +226,12 @@ final class KeyboardViewController: UIInputViewController {
         button.setTitle(title, for: .normal)
         button.setTitleColor(.label, for: .normal)
         button.backgroundColor = .secondarySystemGroupedBackground
-        button.layer.cornerRadius = 6
-        button.titleLabel?.font = .systemFont(ofSize: title.count > 1 ? 16 : 22)
+        button.layer.cornerRadius = CGFloat(layer.cornerRadius ?? 6)
+        if layer.keyBorders == true { button.layer.borderWidth = 1; button.layer.borderColor = UIColor.separator.cgColor }
+        let size = CGFloat(title.count > 1 ? 16 : 22) * CGFloat(layer.fontPercent ?? 100) / 100
+        let base = UIFont.systemFont(ofSize: size, weight: layer.fontFamily == "sans-serif-medium" ? .medium : .regular)
+        let design: UIFontDescriptor.SystemDesign = layer.fontFamily == "monospace" ? .monospaced : layer.fontFamily == "serif" ? .serif : .default
+        button.titleLabel?.font = UIFont(descriptor: base.fontDescriptor.withDesign(design) ?? base.fontDescriptor, size: size)
         button.titleLabel?.adjustsFontSizeToFitWidth = true
         button.titleLabel?.minimumScaleFactor = 0.6
         button.addTarget(self, action: #selector(touch(_:)), for: .touchDown)
@@ -218,6 +282,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func refresh() {
+        updateCustomVisibility()
         let proxy = textDocumentProxy
         let before = proxy.documentContextBeforeInput ?? ""
         let mode = proxy.autocapitalizationType ?? .sentences
@@ -325,3 +390,4 @@ final class KeyboardViewController: UIInputViewController {
         refresh()
     }
 }
+
