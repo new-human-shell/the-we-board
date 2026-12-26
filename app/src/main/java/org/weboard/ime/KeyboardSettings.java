@@ -377,6 +377,7 @@ final class KeyboardSettings {
                 activity.setSaveScreenshots(checked);
                 return;
             }
+            if ("incognito".equals(key)) ScreenshotClipboard.privacyBoundary(activity);
             if (ClipboardHistory.ENABLED.equals(key) || "clipboard_enabled".equals(key)) {
                 ScreenshotClipboard.privacyBoundary(activity);
                 ClipboardHistory history = new ClipboardHistory(activity);

@@ -280,6 +280,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         lastShiftTap = 0;
         selecting = false;
         configureForEditor(info);
+        if (sensitive || noLearning || preferences.incognito()) screenshots.markPrivateEditor();
         updateShift();
         if (repository == null || repository.version() != indexedVersion) reloadDictionary();
     }
@@ -1133,6 +1134,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         if (clipHistory == null) return;
         boolean allowed = canUseClipHistory();
         boolean watch = allowed && systemClipboard != null && preferences.bool(ClipboardHistory.ENABLED, false);
+        if (sensitive || noLearning || preferences.incognito()) screenshots.markPrivateEditor();
         screenshots.setActive(watch);
         if (watch != watchingClipboard) {
             watchingClipboard = watch;

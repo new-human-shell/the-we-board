@@ -40,7 +40,6 @@ final class ScreenshotClipboard {
     private final Runnable scan = this::startScan;
     private boolean active, running, dirty;
     private volatile long generation;
-    private ClipboardHistory.Clip latest;
 
     ScreenshotClipboard(Context context, ClipboardHistory history, Handler main, Executor worker, Runnable changed) {
         this.context = context.getApplicationContext();
@@ -80,6 +79,11 @@ final class ScreenshotClipboard {
         }
     }
 
+    void markPrivateEditor() {
+        if (new ImePreferences(context).bool(ENABLED, false) && !state.getBoolean("private_editor", false))
+            state.edit().putBoolean("private_editor", true).apply();
+    }
+
     void setActive(boolean normalEditorWithHistory) {
         boolean enabled = new ImePreferences(context).bool(ENABLED, false);
         if (enabled && !granted(context)) {
@@ -91,26 +95,32 @@ final class ScreenshotClipboard {
         active = watch;
         generation++;
         if (watch) {
+            if (state.getBoolean("private_editor", false))
+                state.edit().remove("private_editor").putLong("after", System.currentTimeMillis()).apply();
             try { context.getContentResolver().registerContentObserver(IMAGES, true, observer); }
             catch (SecurityException denied) { active = false; return; }
             scheduleScan();
         } else {
             context.getContentResolver().unregisterContentObserver(observer);
             main.removeCallbacks(scan);
-            latest = null;
         }
     }
 
     ClipboardHistory.Clip latest(long now) {
         if (!active || !granted(context)) return null;
-        if (latest == null || latest.time() <= now - CHIP_LIFETIME) {
-            latest = null;
-            for (ClipboardHistory.Clip clip : history.clips(now)) {
-                if (clip.screenshot() && clip.time() > now - CHIP_LIFETIME) { latest = clip; break; }
-            }
-        }
-        if (latest != null) latest = history.find(latest.id(), now);
-        return latest;
+        long captured = state.getLong("latest_time", 0);
+        if (captured <= Math.max(now - CHIP_LIFETIME, state.getLong("after", 0))) return null;
+        ClipboardHistory.Clip clip = history.find(state.getString("latest_id", ""), now);
+        // Pinning or unpinning later does not make an old screenshot a new quick suggestion.
+        return clip == null ? null : new ClipboardHistory.Clip(clip.id(), clip.text(), captured, clip.pinned(),
+                clip.parts(), clip.screenshot(), clip.screenshotOnly());
+    }
+
+    private static boolean expiredReceipt(String token, long cutoff) {
+        int separator = token.indexOf(':');
+        if (separator < 1) return true;
+        try { return Long.parseLong(token.substring(0, separator)) < cutoff; }
+        catch (NumberFormatException malformed) { return true; }
     }
 
     private void scheduleScan() {
@@ -171,10 +181,12 @@ final class ScreenshotClipboard {
                     if (saved == null) { ClipboardImages.remove(context, id); return; }
                     Set<String> receipts = new HashSet<>(state.getStringSet("seen", Collections.emptySet()));
                     long expire = (time - ClipboardHistory.LIFETIME) / 1000;
-                    receipts.removeIf(token -> Long.parseLong(token.substring(0, token.indexOf(':'))) < expire);
+                    receipts.removeIf(token -> expiredReceipt(token, expire));
                     receipts.add(key);
-                    state.edit().putStringSet("seen", receipts).apply();
-                    if (latest == null || saved.time() > latest.time()) latest = saved;
+                    SharedPreferences.Editor update = state.edit().putStringSet("seen", receipts);
+                    if (when >= state.getLong("latest_time", 0))
+                        update.putLong("latest_time", when).putString("latest_id", saved.id());
+                    update.apply();
                     changed.run();
                 });
             }
