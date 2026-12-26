@@ -42,6 +42,10 @@ adb shell -n dumpsys vibrator > upgrade-vibrator-before.log
 phase typing
 adb shell -n dumpsys vibrator > upgrade-vibrator-after.log
 if [[ "${4:-}" == --clipboard ]]; then
+    phase gear
+    for state in before after; do
+        adb pull "/sdcard/Android/data/org.weboard.upgradecheck/files/gear-$state.log" "upgrade-gear-$state.log"
+    done
     phase clipboard
     adb pull /sdcard/Android/data/org.weboard.upgradecheck/files/pinned-clipboard.png upgrade-pinned-clipboard.png
 fi

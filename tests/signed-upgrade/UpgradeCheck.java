@@ -49,9 +49,10 @@ public final class UpgradeCheck extends Instrumentation {
             info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
                     | AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS;
             device.setServiceInfo(info);
-            if (phase.equals("typing") || phase.equals("clipboard")) {
+            if (phase.equals("typing") || phase.equals("clipboard") || phase.equals("gear")) {
                 if (phase.equals("typing")) verifyCorrectionAndUndo();
-                else verifyClipboard();
+                else if (phase.equals("clipboard")) verifyClipboard();
+                else verifyGear();
                 result.putString("result", "PASS " + phase);
                 finish(Activity.RESULT_OK, result);
                 return;
@@ -126,6 +127,31 @@ public final class UpgradeCheck extends Instrumentation {
             selection.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, value.length());
             selection.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, value.length());
             field.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selection);
+        }
+    }
+
+    private void verifyGear() throws Exception {
+        openEditor();
+        fillEditor("");
+        step = "find settings gear on the keyboard";
+        AccessibilityNodeInfo gear = find(IME, BOARD, n -> "Settings".equals(str(n.getContentDescription())), false);
+        // Android 11 reports vibrator history with one-second time resolution.
+        SystemClock.sleep(1200);
+        saveVibrationHistory("before");
+        step = "tap settings gear";
+        tap(gear);
+        find(APP, BOARD, n -> "Preferences".equals(str(n.getText())), false);
+        saveVibrationHistory("after");
+        report("isolated keyboard gear tap opened WeBoard settings");
+    }
+
+    private void saveVibrationHistory(String when) throws Exception {
+        File path = new File(getContext().getExternalFilesDir(null), "gear-" + when + ".log");
+        try (ParcelFileDescriptor fd = device.executeShellCommand("dumpsys vibrator");
+                ParcelFileDescriptor.AutoCloseInputStream input = new ParcelFileDescriptor.AutoCloseInputStream(fd);
+                FileOutputStream out = new FileOutputStream(path)) {
+            byte[] buffer = new byte[8192];
+            for (int read; (read = input.read(buffer)) >= 0;) out.write(buffer, 0, read);
         }
     }
 
