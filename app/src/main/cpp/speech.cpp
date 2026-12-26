@@ -1,3 +1,4 @@
+#include "dictation_pcm.h"
 #include "whisper.h"
 #include <jni.h>
 #include <algorithm>
@@ -78,8 +79,9 @@ std::string decode(const std::string &model, const std::string &recording, StopF
             start += count;
             continue;
         }
-        std::vector<float> samples(std::max(count, sampleRate + 1600), 0);
-        std::transform(pcm.begin(), pcm.begin() + count, samples.begin(),
+        const int kept = dictation::compactDigitalSilence(pcm.data(), count, sampleRate);
+        std::vector<float> samples(std::max(kept, sampleRate + 1600), 0);
+        std::transform(pcm.begin(), pcm.begin() + kept, samples.begin(),
                        [](int16_t value) { return value / 32768.f; });
         if (whisper_full(ctx.get(), params, samples.data(), static_cast<int>(samples.size())) != 0 || stopped(stop))
             throw std::runtime_error("Transcription interrupted");
