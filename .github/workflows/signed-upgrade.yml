@@ -1,0 +1,46 @@
+name: Signed Android upgrade
+on:
+  workflow_dispatch:
+  push:
+    branches: [verify/signed-weboard-upgrade]
+    paths: ['tests/signed-upgrade/**', '.github/workflows/signed-upgrade.yml']
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify signed APKs and build the external UI probe
+        run: |
+          curl -fLsS --retry 3 https://ld0.org/yhwh/android/weboard.apk -o "$RUNNER_TEMP/new.apk"
+          echo "6195826cc1cc1b0abbdff171b151d3af48c56ce7bf183b69b4a69b5963971322  tests/signed-upgrade/ceo-120.apk" | sha256sum -c -
+          echo "9c64ea729bc024d01b919a99a99843752ce17f5e465d81bd0166f3bee7b0dd0f  $RUNNER_TEMP/new.apk" | sha256sum -c -
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          tests/signed-upgrade/build.sh "$RUNNER_TEMP/probe"
+      - name: Enable KVM for the isolated emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install, enter a shortcut, upgrade, and type it again
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          script: tests/signed-upgrade/run.sh tests/signed-upgrade/ceo-120.apk "$RUNNER_TEMP/new.apk" "$RUNNER_TEMP/probe/probe.apk"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-upgrade-checks
+          path: upgrade-*.log
+          if-no-files-found: ignore

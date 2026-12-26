@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# On a fresh emulator: run.sh OLD_SIGNED.apk NEW_SIGNED.apk PROBE.apk
+set -euo pipefail
+old=$1 new=$2 probe=$3
+pkg=org.weboard.ime.preview
+tools=${ANDROID_HOME:?}/build-tools/35.0.0
+[[ "$(adb shell -n getprop ro.kernel.qemu | tr -d '\r')" == 1 ]]
+inspect() {
+    local apk=$1
+    "$tools/apksigner" verify --print-certs "$apk" | awk '/Signer #1 certificate SHA-256 digest:/ {print $NF}'
+}
+old_signer=$(inspect "$old")
+[[ -n "$old_signer" && "$old_signer" == "$(inspect "$new")" ]]
+echo "Same signing certificate: $old_signer"
+version_of() {
+    "$tools/aapt2" dump badging "$1" | sed -n "s/^package: name='$pkg' versionCode='\([0-9]*\)'.*/\1/p"
+}
+old_version=$(version_of "$old")
+new_version=$(version_of "$new")
+((old_version > 0 && new_version > old_version))
+installed_version() {
+    adb shell -n dumpsys package "$pkg" | sed -n 's/.*versionCode=\([0-9]*\).*/\1/p' | head -n1
+}
+phase() {
+    local mode=$1
+    adb shell -n am instrument -w -e phase "$mode" org.weboard.upgradecheck/.UpgradeCheck | tee "upgrade-$mode.log"
+    grep -qF "INSTRUMENTATION_RESULT: result=PASS $mode" "upgrade-$mode.log"
+}
+adb shell -n input keyevent KEYCODE_WAKEUP
+adb shell -n wm dismiss-keyguard
+adb shell -n settings put secure show_ime_with_hard_keyboard 1
+adb install "$old"
+[[ "$(installed_version)" == "$old_version" ]]
+adb install -r "$probe"
+echo "Installed signed baseline $old_version"
+phase seed
+adb install -r "$new"
+[[ "$(installed_version)" == "$new_version" ]]
+echo "Updated in place to signed build $new_version"
+phase verify
