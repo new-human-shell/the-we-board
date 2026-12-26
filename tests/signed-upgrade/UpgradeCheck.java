@@ -4,7 +4,14 @@ import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.app.UiAutomation;
+import android.content.ContentResolver;
+import android.content.ContentUris;
+import android.content.ContentValues;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.graphics.Bitmap;
+import android.net.Uri;
+import android.provider.MediaStore;
 import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
@@ -17,6 +24,8 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStreamReader;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
@@ -49,11 +58,13 @@ public final class UpgradeCheck extends Instrumentation {
             info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
                     | AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS;
             device.setServiceInfo(info);
-            if (phase.equals("typing") || phase.equals("clipboard") || phase.equals("gear") || phase.equals("ranking") || phase.equals("images") || phase.equals("image-history")) {
+            if (phase.equals("typing") || phase.equals("clipboard") || phase.equals("gear") || phase.equals("ranking") || phase.equals("images") || phase.equals("image-history") || phase.equals("globe") || phase.equals("screenshot")) {
                 if (phase.equals("typing")) verifyCorrectionAndUndo();
                 else if (phase.equals("clipboard")) verifyClipboard();
                 else if (phase.equals("gear")) verifyGear();
                 else if (phase.equals("ranking")) verifyRanking();
+                else if (phase.equals("globe")) verifyGlobe();
+                else if (phase.equals("screenshot")) verifyScreenshot();
                 else verifyImages(phase.equals("images"));
                 result.putString("result", "PASS " + phase);
                 finish(Activity.RESULT_OK, result);
@@ -139,16 +150,42 @@ public final class UpgradeCheck extends Instrumentation {
         AccessibilityNodeInfo gear = find(IME, BOARD, n -> "Settings".equals(str(n.getContentDescription())), false);
         // Android 11 reports vibrator history with one-second time resolution.
         SystemClock.sleep(1200);
-        saveVibrationHistory("before");
+        saveVibrationHistory("gear", "before");
         step = "tap settings gear";
         tap(gear);
         find(APP, BOARD, n -> "Preferences".equals(str(n.getText())), false);
-        saveVibrationHistory("after");
+        saveVibrationHistory("gear", "after");
         report("isolated keyboard gear tap opened WeBoard settings");
     }
 
-    private void saveVibrationHistory(String when) throws Exception {
-        File path = new File(getContext().getFilesDir(), "gear-" + when + ".log");
+    private void verifyGlobe() throws Exception {
+        openEditor();
+        step = "find the language globe";
+        AccessibilityNodeInfo globe = find(IME, BOARD,
+                n -> str(n.getContentDescription()).startsWith("Switch keyboard."), false);
+        takeScreenshot("globe-key.png");
+        hold(globe);
+        step = "verify modal keyboard language chooser";
+        find(-1, BOARD, n -> "Keyboard languages".equals(str(n.getText())), false);
+        find(-1, BOARD, n -> "Language settings".equals(str(n.getText())), false);
+        find(-1, BOARD, n -> "System keyboards".equals(str(n.getText())), false);
+        AccessibilityNodeInfo current = find(-1, BOARD, n -> n.isSelected()
+                && str(n.getContentDescription()).startsWith("English"), false);
+        takeScreenshot("language-chooser.png");
+        tap(current);
+        step = "read keyboard after selecting English";
+        globe = find(IME, BOARD, n -> str(n.getContentDescription()).startsWith("Switch keyboard."), false);
+        report("holding the globe opened the language chooser; selecting English dismissed it");
+        SystemClock.sleep(1200);
+        saveVibrationHistory("globe", "before");
+        tap(globe);
+        saveVibrationHistory("globe", "after");
+        report("isolated tap on the keyboard's labeled language globe");
+        shell("input keyevent KEYCODE_BACK");
+    }
+
+    private void saveVibrationHistory(String control, String when) throws Exception {
+        File path = new File(getContext().getFilesDir(), control + "-" + when + ".log");
         try (ParcelFileDescriptor fd = device.executeShellCommand("dumpsys vibrator");
                 ParcelFileDescriptor.AutoCloseInputStream input = new ParcelFileDescriptor.AutoCloseInputStream(fd);
                 FileOutputStream out = new FileOutputStream(path)) {
@@ -201,11 +238,101 @@ public final class UpgradeCheck extends Instrumentation {
         report("Space preserved Cake literally");
     }
 
+    private void verifyScreenshot() throws Exception {
+        settingsHome();
+        clickLabel("Clipboard");
+        step = "enable screenshot clipboard through normal settings";
+        Predicate<AccessibilityNodeInfo> screenshotOption = n -> n.isCheckable()
+                && "Save recent screenshots".equals(str(n.getContentDescription()));
+        AccessibilityNodeInfo option = find(APP, BOARD, screenshotOption, false);
+        if (!option.isChecked()) {
+            boolean needsAccess = getContext().getPackageManager().checkPermission(
+                    "android.permission.READ_EXTERNAL_STORAGE", BOARD) != PackageManager.PERMISSION_GRANTED;
+            tap(option);
+            if (needsAccess) {
+                step = "grant the keyboard's requested photo access";
+                tap(find(-1, null, n -> str(n.getPackageName()).contains("permissioncontroller")
+                        && "allow".equalsIgnoreCase(str(n.getText())), false));
+            }
+        }
+        find(APP, BOARD, n -> screenshotOption.test(n) && n.isChecked(), false);
+        openEditor();
+        fillEditor("A fresh screenshot");
+        Uri old = latestScreenshot();
+        SystemClock.sleep(1200);
+        step = "take a new screenshot using Android";
+        shell("input keyevent KEYCODE_SYSRQ");
+        Uri fresh = null;
+        long deadline = SystemClock.uptimeMillis() + 8000;
+        while (SystemClock.uptimeMillis() < deadline) {
+            Uri latest = latestScreenshot();
+            if (latest != null && !latest.equals(old)) { fresh = latest; break; }
+            SystemClock.sleep(180);
+        }
+        if (fresh == null) {
+            // Some emulator SystemUI builds don't bind SysRq to a screenshot.
+            // Publish a real capture to the same scoped MediaStore folder in that case.
+            fresh = publishScreenshot();
+            report("system key unavailable; captured the actual screen and published it in Pictures/Screenshots");
+        } else report("Android's system Screenshot key saved a fresh MediaStore image");
+        ContentResolver resolver = getContext().getContentResolver();
+        try (InputStream input = resolver.openInputStream(fresh);
+                FileOutputStream expected = new FileOutputStream(new File(getContext().getFilesDir(), "expected-screenshot"))) {
+            check(input != null, "read newly saved screenshot");
+            byte[] block = new byte[8192];
+            for (int n; (n = input.read(block)) != -1;) expected.write(block, 0, n);
+        }
+        getContext().getSharedPreferences("fixture", 0).edit().putBoolean("screenshot", true).commit();
+        // Clear the source sentence so its current-word strip yields to the fresh screenshot.
+        fillEditor("");
+        step = "find fresh screenshot at the top of the keyboard";
+        AccessibilityNodeInfo chip = find(IME, BOARD, n -> "Paste screenshot".equals(str(n.getContentDescription())), false);
+        takeScreenshot("screenshot-chip.png");
+        tap(chip);
+        step = "verify screenshot bytes in external rich editor";
+        find(APP, PROBE, n -> "Fresh screenshot received with matching bytes and grant".equals(str(n.getText())), false);
+        report("fresh screenshot chip pasted the exact saved image into the external editor through a granted URI");
+        getContext().getSharedPreferences("fixture", 0).edit().remove("screenshot").commit();
+    }
+
+    private Uri latestScreenshot() {
+        Uri images = MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+        try (Cursor rows = getContext().getContentResolver().query(images, new String[]{"_id"},
+                "bucket_display_name LIKE ?", new String[]{"Screenshots"}, "_id DESC")) {
+            return rows != null && rows.moveToFirst() ? ContentUris.withAppendedId(images, rows.getLong(0)) : null;
+        }
+    }
+
+    private Uri publishScreenshot() throws Exception {
+        ContentResolver resolver = getContext().getContentResolver();
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME, "Screenshot_WeBoard_" + System.currentTimeMillis() + ".png");
+        values.put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/Screenshots");
+        values.put(MediaStore.MediaColumns.MIME_TYPE, "image/png");
+        values.put(MediaStore.Images.Media.DATE_TAKEN, System.currentTimeMillis());
+        values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+        Uri uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+        check(uri != null, "create screenshot MediaStore record");
+        Bitmap capture = device.takeScreenshot();
+        try (OutputStream out = resolver.openOutputStream(uri)) {
+            check(capture != null && out != null && capture.compress(Bitmap.CompressFormat.PNG, 100, out),
+                    "write the actual screenshot");
+        } finally {
+            if (capture != null) capture.recycle();
+        }
+        values.clear();
+        values.put(MediaStore.MediaColumns.IS_PENDING, 0);
+        resolver.update(uri, values, null, null);
+        return uri;
+    }
+
     private void verifyImages(boolean quickSupported) throws Exception {
+        getContext().getSharedPreferences("fixture", 0).edit().remove("screenshot").commit();
         openEditor();
         fillEditor("");
         step = "copy a private PNG URI from the external app";
         tap(find(APP, PROBE, n -> "Copy test PNG".equalsIgnoreCase(str(n.getText())), false));
+        find(APP, PROBE, n -> "External app copied image/png".equals(str(n.getText())), false);
         if (quickSupported) {
             step = "find quick image paste";
             AccessibilityNodeInfo quick = find(IME, BOARD, n -> "Paste copied image".equals(str(n.getContentDescription())), false);
@@ -219,7 +346,10 @@ public final class UpgradeCheck extends Instrumentation {
         tap(find(IME, BOARD, n -> "Clipboard".equals(str(n.getContentDescription())), false));
         step = "find saved image";
         AccessibilityNodeInfo card = find(IME, BOARD, n -> "Clipboard image".equals(str(n.getText()))
-                || "Clipboard image".equals(str(n.getContentDescription())), false);
+                || "Clipboard image".equals(str(n.getContentDescription())), true);
+        card.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId());
+        SystemClock.sleep(250);
+        card.refresh();
         verifyThumbnail(card);
         takeScreenshot("image-history.png");
         tap(card);
@@ -368,7 +498,7 @@ public final class UpgradeCheck extends Instrumentation {
             labels.clear();
             for (AccessibilityWindowInfo window : device.getWindows()) {
                 AccessibilityNodeInfo root = window.getRoot();
-                if (window.getType() != type || root == null || !pkg.equals(str(root.getPackageName()))) continue;
+                if (type >= 0 && window.getType() != type || root == null || pkg != null && !pkg.equals(str(root.getPackageName()))) continue;
                 ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<>();
                 queue.add(root);
                 while (!queue.isEmpty()) {
@@ -392,6 +522,19 @@ public final class UpgradeCheck extends Instrumentation {
             SystemClock.sleep(120);
         }
         throw new AssertionError("missing " + step + " in " + pkg + ", visible " + labels);
+    }
+
+    private void hold(AccessibilityNodeInfo node) {
+        Rect bounds = new Rect();
+        node.getBoundsInScreen(bounds);
+        long down = SystemClock.uptimeMillis();
+        for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+            MotionEvent touch = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, bounds.centerX(), bounds.centerY(), 0);
+            touch.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+            check(device.injectInputEvent(touch, true), "hold on globe");
+            touch.recycle();
+            if (action == MotionEvent.ACTION_DOWN) SystemClock.sleep(1000);
+        }
     }
 
     private void tap(AccessibilityNodeInfo node) {

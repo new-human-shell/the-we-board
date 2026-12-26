@@ -20,6 +20,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.File;
+import java.io.FileInputStream;
 import java.util.Arrays;
 
 public final class Editor extends Activity {
@@ -32,7 +34,7 @@ public final class Editor extends Activity {
             @Override public InputConnection onCreateInputConnection(EditorInfo info) {
                 InputConnection base = super.onCreateInputConnection(info);
                 if (base == null) return null;
-                info.contentMimeTypes = new String[]{"image/png"};
+                info.contentMimeTypes = new String[]{"image/*"};
                 return new InputConnectionWrapper(base, false) {
                     @Override public boolean commitContent(InputContentInfo image, int flags, Bundle opts) {
                         return receiveImage(image, flags);
@@ -58,8 +60,12 @@ public final class Editor extends Activity {
         Button copyImage = new Button(this);
         copyImage.setText("Copy test PNG");
         copyImage.setFocusable(false);
-        copyImage.setOnClickListener(v -> getSystemService(ClipboardManager.class)
-                .setPrimaryClip(ClipData.newUri(getContentResolver(), "Two-color sample", ImageSource.URI)));
+        copyImage.setOnClickListener(v -> {
+            ClipData source = ClipData.newUri(getContentResolver(), "Two-color sample", ImageSource.URI);
+            getSystemService(ClipboardManager.class).setPrimaryClip(source);
+            mediaResult.setText(source.getDescription().hasMimeType("image/*")
+                    ? "External app copied image/png" : "Unexpected clipboard type " + source.getDescription());
+        });
         layout.addView(copyImage);
         mediaResult = new TextView(this);
         layout.addView(mediaResult);
@@ -71,7 +77,8 @@ public final class Editor extends Activity {
     private boolean receiveImage(InputContentInfo image, int flags) {
         boolean acquired = false;
         try {
-            if (image == null || !image.getDescription().hasMimeType("image/png"))
+            boolean screenshot = getSharedPreferences("fixture", 0).getBoolean("screenshot", false);
+            if (image == null || !image.getDescription().hasMimeType(screenshot ? "image/*" : "image/png"))
                 throw new IllegalArgumentException("Unexpected content type");
             if ((flags & InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION) == 0)
                 throw new IllegalStateException("Missing input-content read permission flag");
@@ -86,9 +93,19 @@ public final class Editor extends Activity {
                     ByteArrayOutputStream out = new ByteArrayOutputStream()) {
                 byte[] buffer = new byte[4096];
                 for (int count; (count = input.read(buffer)) >= 0;) out.write(buffer, 0, count);
-                if (!Arrays.equals(ImageSource.PNG, out.toByteArray())) throw new IllegalStateException("PNG bytes differ");
+                File expectedScreenshot = new File(getFilesDir(), "expected-screenshot");
+                byte[] expected = ImageSource.PNG;
+                if (screenshot) {
+                    try (FileInputStream original = new FileInputStream(expectedScreenshot);
+                            ByteArrayOutputStream reference = new ByteArrayOutputStream()) {
+                        for (int n; (n = original.read(buffer)) != -1;) reference.write(buffer, 0, n);
+                        expected = reference.toByteArray();
+                    }
+                }
+                if (!Arrays.equals(expected, out.toByteArray())) throw new IllegalStateException("Image bytes differ");
             }
-            mediaResult.setText("WeBoard PNG received " + (++receivedImages) + " with matching bytes and grant");
+            mediaResult.setText(screenshot ? "Fresh screenshot received with matching bytes and grant"
+                    : "WeBoard PNG received " + (++receivedImages) + " with matching bytes and grant");
             return true;
         } catch (Exception e) {
             mediaResult.setText("Image failed: " + e);

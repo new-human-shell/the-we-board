@@ -33,6 +33,7 @@ public final class ImageSource extends ContentProvider {
     }
     @Override public synchronized ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         if (!URI.equals(uri) || !"r".equals(mode)) throw new FileNotFoundException();
+        android.util.Log.i("WeBoardProbe", "private PNG requested by UID " + android.os.Binder.getCallingUid());
         File file = new File(getContext().getCacheDir(), "sample.png");
         try (FileOutputStream out = new FileOutputStream(file)) { out.write(PNG); }
         catch (IOException e) { throw new FileNotFoundException(e.toString()); }

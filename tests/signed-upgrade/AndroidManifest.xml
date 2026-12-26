@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.weboard.upgradecheck">
   <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="28"/>
+  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
   <application android:debuggable="true" android:theme="@android:style/Theme.Material.Light">
     <provider android:name=".ImageSource" android:authorities="org.weboard.upgradecheck.png" android:exported="false" android:grantUriPermissions="true"/>
     <activity android:name=".Editor" android:exported="true" android:windowSoftInputMode="stateAlwaysVisible"/>

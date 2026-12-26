@@ -24,7 +24,10 @@ installed_version() {
 phase() {
     local mode=$1
     adb shell -n am instrument -w -e phase "$mode" org.weboard.upgradecheck/.UpgradeCheck | tee "upgrade-$mode.log"
-    grep -qF "INSTRUMENTATION_RESULT: result=PASS $mode" "upgrade-$mode.log"
+    if ! grep -qF "INSTRUMENTATION_RESULT: result=PASS $mode" "upgrade-$mode.log"; then
+        adb logcat -d -v brief | grep -Ei 'WeBoardProbe|permission denial|ClipboardService|AndroidRuntime|ContentProvider|SecurityException' > "upgrade-$mode-device.log" || true
+        return 1
+    fi
 }
 adb shell -n input keyevent KEYCODE_WAKEUP
 adb shell -n wm dismiss-keyguard
@@ -50,12 +53,21 @@ if [[ "${4:-}" == --clipboard ]]; then
     adb exec-out run-as org.weboard.upgradecheck cat files/pinned-clipboard.png > upgrade-pinned-clipboard.png
 fi
 if [[ "${5:-}" == --ranking ]]; then
+    phase globe
+    for when in before after; do
+        adb exec-out run-as org.weboard.upgradecheck cat "files/globe-$when.log" > "upgrade-globe-$when.log"
+    done
+    adb exec-out run-as org.weboard.upgradecheck cat files/globe-key.png > upgrade-globe-key.png
+    adb exec-out run-as org.weboard.upgradecheck cat files/language-chooser.png > upgrade-language-chooser.png
     phase ranking
     adb exec-out run-as org.weboard.upgradecheck cat files/cake-inline.png > upgrade-cake-inline.png
     phase images
     for name in quick history; do
         adb exec-out run-as org.weboard.upgradecheck cat "files/image-$name.png" > "upgrade-image-$name.png"
     done
+    adb shell -n pm grant org.weboard.upgradecheck android.permission.READ_EXTERNAL_STORAGE
+    phase screenshot
+    adb exec-out run-as org.weboard.upgradecheck cat files/screenshot-chip.png > upgrade-screenshot-chip.png
 fi
 if [[ "${5:-}" == --history-image ]]; then
     phase image-history
