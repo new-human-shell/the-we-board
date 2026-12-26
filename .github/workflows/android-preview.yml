@@ -77,7 +77,7 @@ jobs:
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/aapt2" dump badging preview.apk > badging.txt
           grep -F "package: name='org.weboard.ime.preview' versionCode='$PREVIEW_CODE'" badging.txt
-          grep -Fx "application-label:'We Board: Learn the goddamn alphabet'" badging.txt
+          grep -Fx "application-label:'We Board'" badging.txt
           grep -F "launchable-activity: name='org.weboard.ime.SettingsActivity'" badging.txt
           grep -Fx "provides-component:'ime'" badging.txt
           "$tools/zipalign" -c 4 preview.apk
