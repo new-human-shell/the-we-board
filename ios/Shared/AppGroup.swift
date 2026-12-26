@@ -8,8 +8,15 @@ import notify
 // A keyboard without Full Access can read the containing app’s shared files.
 // Only the containing app writes shared files.
 enum AppGroup {
+    private static let group: String? = {
+        let bundle = Bundle.main
+        let profile = bundle.url(forResource: "embedded", withExtension: "mobileprovision")
+        return SigningGroup.identifier(in: bundle.infoDictionary ?? [:],
+                                       profile: profile.flatMap { try? Data(contentsOf: $0) })
+    }()
+
     private static func url() throws -> URL {
-        guard let group = Bundle.main.object(forInfoDictionaryKey: "WeBoardGroup") as? String,
+        guard let group,
             let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
         else { throw SetupError.noContainer }
         return folder.appendingPathComponent("settings.json")

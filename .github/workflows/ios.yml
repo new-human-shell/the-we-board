@@ -37,10 +37,14 @@ jobs:
           ditto Device/Build/Products/Release-iphoneos/WeBoard.app packaged/Payload/WeBoard.app
           cd packaged
           ditto -c -k --keepParent Payload ../we-board-unsigned.ipa
+      - name: Prepare and verify personal signing package
+        run: python3 package-personal.py we-board-unsigned.ipa we-board-personal.ipa
       - uses: actions/upload-artifact@v4
         with:
           name: we-board-ios-device
-          path: ios/we-board-unsigned.ipa
+          path: |
+            ios/we-board-unsigned.ipa
+            ios/we-board-personal.ipa
           if-no-files-found: error
   publish:
     needs: simulator
@@ -53,12 +57,12 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: we-board-ios-device
-      - name: Publish unsigned device build
+      - name: Publish iPhone signing packages
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
           if ! gh release view ios-build -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create ios-build -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title 'iOS device build' --notes 'Unsigned iPhone build for ad hoc signing.'
+            gh release create ios-build -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title 'iOS device build' --notes 'iPhone device builds for personal or ad hoc signing.'
           fi
-          gh release upload ios-build -R "$GITHUB_REPOSITORY" we-board-unsigned.ipa --clobber
+          gh release upload ios-build -R "$GITHUB_REPOSITORY" we-board-unsigned.ipa we-board-personal.ipa --clobber

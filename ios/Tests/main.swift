@@ -149,3 +149,20 @@ var silentStart = DictationEndpoint()
 precondition(!silentStart.finished(at: 3, power: -60))
 precondition(silentStart.finished(at: 12, power: -60))
 print("Dictation endpoint, draft recovery and original preservation tests passed.")
+
+let originalGroup = "group.org.weboard.ime"
+let teamGroup = originalGroup + ".TEAM123456"
+let hostInfo = ["WeBoardGroup": originalGroup, "CFBundleIdentifier": "org.weboard.ime"]
+let extensionInfo = ["WeBoardGroup": originalGroup, "CFBundleIdentifier": "org.weboard.ime.keyboard"]
+let plist = try PropertyListSerialization.data(fromPropertyList: [
+    "Entitlements": ["com.apple.security.application-groups": ["group.org.weboard.ime2", teamGroup]]
+], format: .xml, options: 0)
+let signedProfile = Data([0x30, 0x80]) + plist + Data([0, 0])
+for info in [hostInfo, extensionInfo] {
+    precondition(SigningGroup.identifier(in: info, profile: signedProfile) == teamGroup)
+    precondition(SigningGroup.identifier(in: info, profile: nil) == originalGroup)
+}
+let altInfo: [String: Any] = ["WeBoardGroup": originalGroup, "ALTAppGroups": ["group.other", teamGroup]]
+precondition(SigningGroup.identifier(in: altInfo, profile: Data()) == teamGroup)
+precondition(SigningGroup.identifier(in: [:], profile: signedProfile) == nil)
+print("Personal-signing shared keyboard group checks passed.")

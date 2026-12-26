@@ -26,6 +26,19 @@ xcodebuild -project WeBoard.xcodeproj -scheme WeBoard -configuration Debug \
 
 The portable tests use Swift and Foundation. They also run on Linux. The macOS workflow builds the app and checks the embedded keyboard.
 
+### Install on a real iPhone from Linux
+
+The COO page has a native device IPA for personal signing. An iPhone on iOS 16 or newer can run it with a free Apple Account while paid enrollment is pending.
+
+1. On Linux, install [iloader](https://iloader.app/) and your distribution's `usbmuxd` package. On the iPhone, install **LocalDevVPN** using the link in the [SideStore prerequisites](https://docs.sidestore.io/docs/installation/prerequisites).
+2. Unlock the iPhone, connect it to Linux over USB and tap **Trust**. In iloader, sign in with the tester's Apple Account, select the iPhone, then **Install SideStore (Stable)**.
+3. On the phone, trust the developer under **Settings → General → VPN & Device Management**. Enable **Developer Mode** under **Privacy & Security** and restart when prompted. On Wi-Fi, connect LocalDevVPN, open SideStore, sign in with the same account and tap the **7 DAYS** counter beside SideStore once. [SideStore setup](https://docs.sidestore.io/docs/installation/install)
+4. Download the [We Board personal-signing IPA](https://ld0.org/yhwh/ios/we-board-personal.ipa) to Files on the iPhone. Open **SideStore → My Apps → +**, choose the file, and keep the keyboard extension if asked. Open We Board to save settings, then add it under **Settings → General → Keyboard → Keyboards → Add New Keyboard**. In Notes, select We Board with the globe and try `teh`. To check shared settings, save a shortcut in the We Board app and try it in Notes.
+
+Install new COO builds the same way using the same account. Free signing lasts seven days. Use **Refresh All** in SideStore on Wi-Fi with LocalDevVPN connected before expiry. You can refresh on the phone after the initial pairing.
+
+On macOS, you can also run from source. Set `WEBOARD_ID` in `project.yml` to your own unique bundle ID, regenerate the Xcode project, and choose the same Personal Team and automatic signing for both targets. Connect and trust the iPhone, select it as the destination and press **Run**. [Apple's device setup](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices)
+
 For device builds, set `WEBOARD_ID` in `project.yml` to a bundle identifier controlled by the signing team before generating the project. Register the matching App Group `group.<WEBOARD_ID>` and enable it for both the app and its `.keyboard` extension. Open the generated project and choose the same signing team for both targets.
 
 On a device, check first launch and cancellation, import a file with a disabled number row, save, switch keyboards and verify the row disappears. Add a personal shortcut and check it beside ordinary suggestions. Confirm correction and backspace, check globe switching, and test a password and email field for suppressed suggestions.
