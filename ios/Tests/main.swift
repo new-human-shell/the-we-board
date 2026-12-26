@@ -124,3 +124,28 @@ for invalid in [##"{"keyHeight":999}"##, ##"{"rows":[[{"label":"x","text":"y","w
     do { try l.validate(); preconditionFailure("Invalid keyboard change accepted") } catch {}
 }
 print("Live keyboard override, literal key, rollback and bounds checks passed.")
+
+// A GPT result replaces the current version while preserving the recognized words and older passages.
+var savedDictations = [DictationDraft]()
+let firstDictation = DictationDraft(id: UUID(), original: "first thought", polished: nil)
+var secondDictation = DictationDraft(id: UUID(), original: "another thought", polished: nil)
+savedDictations.save(firstDictation)
+savedDictations.save(secondDictation)
+secondDictation.polished = "Another thought."
+savedDictations.save(secondDictation)
+let recoveredDictations = try JSONDecoder().decode([DictationDraft].self, from: JSONEncoder().encode(savedDictations))
+precondition(recoveredDictations == [secondDictation, firstDictation])
+precondition(recoveredDictations[0].original == "another thought" && recoveredDictations[0].text == "Another thought.")
+precondition(recoveredDictations[1].text == "first thought")
+
+var endpoint = DictationEndpoint()
+precondition(!endpoint.finished(at: 4, power: -70))
+precondition(!endpoint.finished(at: 5, power: -30))
+precondition(!endpoint.finished(at: 6.8, power: -65))
+precondition(!endpoint.finished(at: 7, power: -22))
+precondition(!endpoint.finished(at: 8.8, power: -65))
+precondition(endpoint.finished(at: 9.5, power: -65))
+var silentStart = DictationEndpoint()
+precondition(!silentStart.finished(at: 3, power: -60))
+precondition(silentStart.finished(at: 12, power: -60))
+print("Dictation endpoint, draft recovery and original preservation tests passed.")

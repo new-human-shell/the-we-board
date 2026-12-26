@@ -102,7 +102,7 @@ public final class KeyboardPanel extends LinearLayout {
     private KeyboardIcon microphone;
     private TextView privateLabel, speechLabel, gptBadge;
     private String speechStatus;
-    private boolean gptEnabled, recoverSpeech;
+    private boolean gptEnabled, recoverSpeech, listening;
     private boolean dictionary;
     private LinearLayout top;
     private TextView spaceKey;
@@ -293,10 +293,11 @@ public final class KeyboardPanel extends LinearLayout {
         if (spaceKey != null) spaceKey.setText(spaceLabel());
     }
 
-    public void setVoiceStatus(boolean cleanup, String status, boolean recover) {
+    public void setVoiceStatus(boolean cleanup, String status, boolean recover, boolean listening) {
         gptEnabled = cleanup;
         speechStatus = status;
         recoverSpeech = recover;
+        this.listening = listening;
         refreshTop();
     }
 
@@ -437,7 +438,7 @@ public final class KeyboardPanel extends LinearLayout {
         suggestionBar.addView(expandKey, new LayoutParams(dp(TOOL_WIDTH), dp(44)));
         speechLabel = stripLabel(14);
         speechLabel.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
-        speechLabel.setOnClickListener(v -> listener.onTool(recoverSpeech ? "recover_voice" : "voice"));
+
         bar.addView(speechLabel, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT,
                 LayoutParams.MATCH_PARENT));
         return topBar;
@@ -468,14 +469,28 @@ public final class KeyboardPanel extends LinearLayout {
                 || layout.startsWith("zh-") || "ja-JP".equals(layout) ? VISIBLE : GONE);
         boolean typing = composing && !query.isEmpty();
         toolsKey.setVisibility(typing ? GONE : VISIBLE);
-        boolean activeSpeech = voice && speechStatus != null;
+        boolean activeSpeech = voice && speechStatus != null && (!recoverSpeech || !typing);
         boolean showMic = voice && (activeSpeech || !typing || !preferences.hideMicWhileTyping());
         microphone.setVisibility(showMic ? VISIBLE : GONE);
-        microphone.setContentDescription(activeSpeech && !recoverSpeech ? "Cancel voice typing"
+        boolean finish = activeSpeech && listening;
+        boolean busy = activeSpeech && !finish && !recoverSpeech;
+        microphone.setEnabled(!busy);
+        microphone.setAlpha(busy ? .55f : 1f);
+        microphone.setExpanded(finish);
+        microphone.setContentDescription(finish ? "Finish dictation" : busy ? speechStatus
                 : gptEnabled ? "Voice typing with ChatGPT" : "Voice typing");
         gptBadge.setVisibility(showMic && gptEnabled && !activeSpeech ? VISIBLE : GONE);
         speechLabel.setVisibility(activeSpeech ? VISIBLE : GONE);
+        speechLabel.setEllipsize(finish ? TextUtils.TruncateAt.START : TextUtils.TruncateAt.END);
         speechLabel.setText(activeSpeech ? speechStatus : "");
+        if (activeSpeech && recoverSpeech) {
+            speechLabel.setOnClickListener(v -> listener.onTool("recover_voice"));
+            speechLabel.setFocusable(true);
+        } else {
+            speechLabel.setOnClickListener(null);
+            speechLabel.setClickable(false);
+            speechLabel.setFocusable(false);
+        }
         privateLabel.setVisibility(sensitive ? VISIBLE : GONE);
         boolean grid = dictionary && typing || layout.startsWith("zh-") || "ja-JP".equals(layout);
         expandKey.setVisibility(grid && !candidates.isEmpty() || expanded ? VISIBLE : GONE);

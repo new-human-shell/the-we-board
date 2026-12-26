@@ -1,8 +1,17 @@
 import UIKit
+#if canImport(DarwinNotify)
+import DarwinNotify
+#else
+import notify
+#endif
 
 final class KeyboardViewController: UIInputViewController, UITableViewDataSource, UITableViewDelegate {
     private var settings = Settings()
     private var layer = KeyboardLayer()
+    private var dictation: DictationDraft?
+    private var dictationRow: UIStackView?
+    private var dictationObserver: Int32?
+    private let usedDraftKey = "inserted-dictation-id"
     private var literals = [UIButton: String]()
     private var customRowViews = [UIStackView]()
     private var customHeight: CGFloat { CGFloat(layer.keyHeight ?? 49) }
@@ -82,6 +91,16 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         }
         view.backgroundColor = layer.theme == "slate" ? UIColor.darkGray : .systemGray5
         personal = (try? settings.mappings()) ?? [:]
+        if dictationObserver == nil {
+            var token: Int32 = 0
+            if notify_register_dispatch(AppGroup.dictationNotification, &token, .main, { [weak self] _ in
+                guard let self else { return }
+                self.dictation = (try? AppGroup.dictations())?.first
+                self.buildRows()
+                self.refresh()
+            }) == NOTIFY_STATUS_OK { dictationObserver = token }
+        }
+        dictation = (try? AppGroup.dictations())?.first
         symbols = false
         buildRows()
         refresh()
@@ -99,6 +118,8 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        if let token = dictationObserver { notify_cancel(token); dictationObserver = nil }
+        dictation = nil
         generation += 1
         pending?.cancel()
         shortcuts.removeAll()
@@ -149,6 +170,11 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         candidates = []
         letters = []
         shift = nil
+        dictationRow = nil
+        if let dictation, UserDefaults.standard.string(forKey: usedDraftKey) != dictation.id.uuidString {
+            let insert = makeKey("Insert dictation", action: #selector(insertDictation))
+            dictationRow = addRow([insert])
+        }
         if settings[.suggestions] {
             candidates = (0..<3).map { _ in
                 let button = makeKey("", action: #selector(choose))
@@ -232,6 +258,27 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         updateCustomVisibility()
     }
 
+    @objc private func insertDictation() {
+        guard acceptsDictation, let draft = dictation,
+            let current = (try? AppGroup.dictations())?.first, current.id == draft.id,
+            UserDefaults.standard.string(forKey: usedDraftKey) != draft.id.uuidString else { return }
+        textDocumentProxy.insertText(current.text)
+        UserDefaults.standard.set(draft.id.uuidString, forKey: usedDraftKey)
+        dictation = nil
+        undo = nil
+        lastSpace = nil
+        buildRows()
+        refresh()
+    }
+
+    private var acceptsDictation: Bool {
+        guard textDocumentProxy.isSecureTextEntry != true, textDocumentProxy.selectedText?.isEmpty != false else { return false }
+        switch textDocumentProxy.keyboardType ?? .default {
+        case .default, .twitter, .webSearch: return true
+        default: return false
+        }
+    }
+
     private func literalButton(_ label: String, output: String) -> UIButton {
         let button = makeKey(label, action: #selector(insertLiteral(_:)))
         literals[button] = output
@@ -247,6 +294,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     }
 
     private func updateCustomVisibility() {
+        dictationRow?.isHidden = !acceptsDictation
         for row in customRowViews { row.isHidden = !prose }
         let visible = rows.arrangedSubviews.filter { !$0.isHidden }.count
         height.constant = CGFloat(visible) * customHeight + 4

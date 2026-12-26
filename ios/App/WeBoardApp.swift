@@ -21,9 +21,11 @@ private struct SettingsFile: FileDocument {
     }
 }
 
+@MainActor
 private struct SetupView: View {
     @State private var saved: Settings?
     @State private var draft = Settings()
+    @StateObject private var dictation = Dictation()
     @State private var reviewing = false
     @State private var workshop = false
     @State private var status = ""
@@ -40,8 +42,10 @@ private struct SetupView: View {
                 if reviewing {
                     review
                 } else {
+                    DictationSection(dictation: dictation)
                     Section("Agent workshop") {
                         Button("Connect agent · My tools") { workshop = true }
+                            .disabled(dictation.phase != .ready)
                     }
                     if saved == nil {
                         Section {

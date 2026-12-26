@@ -26,12 +26,14 @@ import java.util.UUID;
 /** Lives on the IME main thread. Only the recognition result can go to cleanup. */
 final class DictationSession {
     static final String CLEANUP = "dictation_chatgpt";
-    enum Step { IDLE, PERMISSION, EXTERNAL, HELP, RETURNING, LISTENING, CLEANING, RECOVER }
+    enum Step { IDLE, PERMISSION, EXTERNAL, HELP, RETURNING, LISTENING, FINISHING, CLEANING, INSERTING }
     private static WeakReference<DictationSession> active = new WeakReference<>(null);
     private final WeboardService ime;
     private final Handler main = new Handler(Looper.getMainLooper());
     private Step step = Step.IDLE;
-    private String nonce, original;
+    private String nonce, original, draftKey;
+    private boolean detached;
+    private DictationDrafts drafts;
     private Target target;
     private DictationPlan cleanup;
     private SpeechRecognizer recognizer;
@@ -94,8 +96,8 @@ final class DictationSession {
                 && target.matches(info, ime.getCurrentInputBinding());
     }
 
-    // A conversation may reuse field IDs. Never automatically adopt a new
-    // connection, even when its app, ID and EditorInfo values are identical.
+    // A conversation may reuse field IDs. Once speech has been captured, never
+    // automatically insert into a new connection, even with identical metadata.
     private boolean exact() {
         return sameField() && target.original == ime.getCurrentInputEditorInfo()
                 && target.connection == ime.getCurrentInputConnection();
@@ -105,29 +107,46 @@ final class DictationSession {
         return ime.cleanDictation() && DictationPlan.connected(ime);
     }
 
+    private DictationDrafts drafts() {
+        if (drafts == null) drafts = new DictationDrafts(ime);
+        return drafts;
+    }
+
+    private String pending() {
+        EditorInfo editor = ime.getCurrentInputEditorInfo();
+        if (!allowed(editor) || !ime.isInputViewShown()) return null;
+        return drafts().latest(editor, ime.getCurrentInputBinding().getUid());
+    }
+
     private void render() {
-        boolean retry = step == Step.RECOVER && sameField();
+        boolean recover = step == Step.IDLE && pending() != null;
         String status = switch (step) {
-            case LISTENING -> cleanup != null ? "Listening · ChatGPT · Tap to cancel" : "Listening · Tap to cancel";
-            case CLEANING -> "ChatGPT cleanup · Tap to cancel";
-            case RECOVER -> retry ? "Tap to insert original words here" : null;
-            default -> null;
+            case LISTENING -> original == null ? "Listening…" : original;
+            case FINISHING -> "Finishing dictation…";
+            case CLEANING -> "Editing with ChatGPT…";
+            default -> recover ? "Insert saved dictation" : null;
         };
-        ime.voiceStatus(ime.allowsDictation() && enabled(), status, retry);
+        // Hide previews immediately if a different editor takes focus.
+        if (step != Step.IDLE && (!exact() || detached)) {
+            status = step == Step.FINISHING && allowed(ime.getCurrentInputEditorInfo())
+                    ? "Finishing dictation…" : null;
+        }
+        ime.voiceStatus(ime.allowsDictation() && enabled(), status, recover, step == Step.LISTENING);
     }
 
     void open() {
-        if (step != Step.IDLE && step != Step.RECOVER) {
-            if (original != null) hold("Cleanup canceled. Your words are available for one minute.");
-            else { close(); notifyUser("Dictation canceled."); }
+        if (step == Step.LISTENING) {
+            finishListening(true);
             return;
         }
+        if (step != Step.IDLE) return;
         EditorInfo editor = ime.getCurrentInputEditorInfo();
         if (!allowed(editor) || !ime.isInputViewShown()) return;
         DictationSession prior = active.get();
-        if (prior != null) prior.close();
+        if (prior != null && prior != this) prior.close();
         active = new WeakReference<>(this);
         target = new Target(editor, ime.getCurrentInputBinding(), ime.getCurrentInputConnection());
+        draftKey = drafts().create(editor, target.uid);
         cleanup = enabled() ? new DictationPlan(ime) : null;
         try {
             if (!SpeechRecognizer.isRecognitionAvailable(ime)) {
@@ -146,7 +165,7 @@ final class DictationSession {
         return new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
     }
 
@@ -181,7 +200,7 @@ final class DictationSession {
         if (operation != Step.PERMISSION && operation != Step.EXTERNAL) return;
         DictationSession s = active.get();
         s.nonce = null;
-        s.original = words;
+        if (words != null) s.checkpoint(words);
         s.step = Step.RETURNING;
         s.expire(5_000);
         // Permission and legacy speech activities may finish before the keyboard is visible.
@@ -190,17 +209,22 @@ final class DictationSession {
 
     private void resume() {
         if (step != Step.RETURNING || !ime.isInputViewShown() || !sameField()) return;
-        if (!exact()) {
-            if (original != null) hold("The field reopened. Tap the strip to use your words here.");
-            else { close(); notifyUser("Microphone ready. Tap the mic in the original field."); }
-        } else if (original != null) recognized(original);
-        else listen();
+        if (original != null) {
+            if (exact()) recognized(original);
+            else close();
+        } else {
+            // The permission dialog can recreate the binding. No speech has been
+            // captured yet; begin listening at the now-visible matching field.
+            target = new Target(ime.getCurrentInputEditorInfo(), ime.getCurrentInputBinding(),
+                    ime.getCurrentInputConnection());
+            listen();
+        }
     }
 
     private void listen() {
         if (!exact()) { close(); return; }
         step = Step.LISTENING;
-        expire(90_000);
+        expire(15 * 60_000);
         render();
         try {
             SpeechRecognizer source = SpeechRecognizer.createSpeechRecognizer(ime);
@@ -210,18 +234,32 @@ final class DictationSession {
                 @Override public void onBeginningOfSpeech() {}
                 @Override public void onRmsChanged(float rms) {}
                 @Override public void onBufferReceived(byte[] buffer) {}
-                @Override public void onEndOfSpeech() {}
-                @Override public void onPartialResults(Bundle partial) {}
+                private boolean current() {
+                    return recognizer == source && (step == Step.LISTENING || step == Step.FINISHING);
+                }
+                @Override public void onEndOfSpeech() {
+                    if (current() && step == Step.LISTENING) finishListening(false);
+                }
+                @Override public void onPartialResults(Bundle partial) {
+                    if (!current()) return;
+                    String words = first(partial, SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (words != null && !words.equals(original)) {
+                        checkpoint(words);
+                        render();
+                    }
+                }
                 @Override public void onEvent(int event, Bundle params) {}
                 @Override public void onResults(Bundle result) {
-                    if (recognizer != source || step != Step.LISTENING) return;
-                    String phrase = first(result, SpeechRecognizer.RESULTS_RECOGNITION);
-                    stopRecognizer();
-                    if (phrase == null) { close(); notifyUser("No words heard. Tap the mic to retry."); }
-                    else recognized(phrase);
+                    if (!current()) return;
+                    String words = first(result, SpeechRecognizer.RESULTS_RECOGNITION);
+                    completeRecognition(words);
                 }
                 @Override public void onError(int error) {
-                    if (recognizer != source || step != Step.LISTENING) return;
+                    if (!current()) return;
+                    if (original != null || step == Step.FINISHING) {
+                        completeRecognition(null);
+                        return;
+                    }
                     if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                         activity(Step.HELP);
                     } else if (error == SpeechRecognizer.ERROR_CLIENT && exact()) {
@@ -249,10 +287,35 @@ final class DictationSession {
         } catch (RuntimeException invalid) { return null; }
     }
 
-    private void recognized(String text) {
+    private void checkpoint(String text) {
         original = text;
-        if (!exact()) { hold("Field changed. Return to the original field within one minute."); return; }
-        if (cleanup == null || !ime.cleanDictation()) { insert(text, null); return; }
+        drafts().save(draftKey, text);
+    }
+
+    private void finishListening(boolean requestStop) {
+        if (step != Step.LISTENING) return;
+        step = Step.FINISHING;
+        expire(12_000);
+        render();
+        if (requestStop && recognizer != null) {
+            try { recognizer.stopListening(); }
+            catch (RuntimeException unavailable) { completeRecognition(null); }
+        }
+    }
+
+    private void completeRecognition(String words) {
+        stopRecognizer();
+        if (words == null) words = original;
+        if (words == null) {
+            close();
+            if (ime.isInputViewShown()) notifyUser("No words heard. Tap the mic to retry.");
+        } else recognized(words);
+    }
+
+    private void recognized(String text) {
+        checkpoint(text);
+        if (detached || !exact()) { close(); return; }
+        if (cleanup == null || !ime.cleanDictation()) { insert(text); return; }
         step = Step.CLEANING;
         expire(45_000);
         render();
@@ -260,77 +323,64 @@ final class DictationSession {
         try {
             request.polish(text, (reply, error) -> {
                 if (step != Step.CLEANING || cleanup != request) return;
-                if (error != null || reply == null || reply.trim().isEmpty() || !ime.cleanDictation()) {
-                    insert(original, "ChatGPT cleanup unavailable. Inserted your original words.");
-                } else insert(reply, null);
+                if (error != null || reply == null || reply.trim().isEmpty() || !ime.cleanDictation())
+                    insert(original);
+                else insert(reply);
             });
         } catch (RuntimeException unavailable) {
-            insert(original, "ChatGPT cleanup unavailable. Inserted your original words.");
+            insert(original);
         }
     }
 
-    private void insert(String words, String notice) {
-        if (SystemClock.elapsedRealtime() >= deadline || !exact()) {
-            hold("Field changed. Return to the original field within one minute.");
-            return;
-        }
+    private void insert(String words) {
+        if (!exact() || detached) { close(); return; }
         if ((target.type & InputType.TYPE_TEXT_FLAG_MULTI_LINE) == 0) {
             words = words.replaceAll("[\\r\\n\\u2028\\u2029]+", " ");
         }
-        if (words.trim().isEmpty()) { hold("No usable edit. Tap the strip to use your original words."); return; }
         InputConnection connection = target.connection;
-        // Clear before the call. A synchronous editor restart cannot double-commit.
-        String saved = original;
-        Target prior = target;
+        String key = draftKey;
+        // Mark this before calling the editor: a synchronous restart or second
+        // callback must not insert it twice. Keep the disk copy until success.
+        step = Step.INSERTING;
+        boolean inserted = false;
+        try { inserted = ime.commitDictation(connection, words); }
+        catch (RuntimeException ignored) {}
+        if (inserted) drafts().remove(key);
         close();
-        try {
-            if (connection.commitText(words, 1)) {
-                if (notice != null) notifyUser(notice);
-                return;
-            }
-        } catch (RuntimeException ignored) {}
-        if (step == Step.IDLE) {
-            target = prior;
-            original = saved;
-            hold("Couldn’t insert. Tap the strip to retry in the original field.");
-        }
+        if (!inserted) notifyUser("Your words are saved. Tap Insert saved dictation to retry.");
     }
 
-    // Only a new, explicit tap in the matching visible field may recover a
-    // disconnected draft. Never carry its contents in an intent or clipboard.
     void recover() {
-        if (step != Step.RECOVER || !sameField() || original == null) return;
-        if (SystemClock.elapsedRealtime() >= deadline) { close(); return; }
+        if (step != Step.IDLE) return;
+        String key = pending();
+        if (key == null) return;
+        String words = drafts().words(key);
+        if (words == null) return;
         target = new Target(ime.getCurrentInputEditorInfo(), ime.getCurrentInputBinding(),
                 ime.getCurrentInputConnection());
-        insert(original, null);
-    }
-
-    private void hold(String message) {
-        if (original == null) { close(); return; }
-        release();
-        step = Step.RECOVER;
-        active = new WeakReference<>(this);
-        expire(60_000);
-        render();
-        notifyUser(message);
+        draftKey = key;
+        insert(words);
     }
 
     void onEditor(EditorInfo editor) {
-        if (step == Step.LISTENING || step == Step.CLEANING) {
-            if (!exact()) onLeavingEditor();
+        if ((step == Step.LISTENING || step == Step.FINISHING || step == Step.CLEANING) && !exact()) {
+            onLeavingEditor();
         } else if (step == Step.RETURNING) main.post(this::resume);
         render();
     }
 
     void onLeavingEditor() {
-        if (step == Step.LISTENING) close();
-        else if (step == Step.CLEANING) hold("Dictation paused. Return to the original field within one minute.");
+        if (step == Step.LISTENING || step == Step.FINISHING) {
+            detached = true;
+            // Give the provider time to finalize the last syllables even though
+            // the connection is gone; any result stays a recoverable draft.
+            finishListening(true);
+        } else if (step == Step.CLEANING) close();
     }
 
     void preferencesChanged() {
         if (!ime.allowsDictation()) close();
-        else if (step == Step.CLEANING && !ime.cleanDictation()) hold("Cleanup disabled. Tap to insert your words.");
+        else if (step == Step.CLEANING && !ime.cleanDictation()) insert(original);
         else render();
     }
 
@@ -338,17 +388,10 @@ final class DictationSession {
         main.removeCallbacksAndMessages(null);
         deadline = SystemClock.elapsedRealtime() + millis;
         main.postDelayed(() -> {
-            if (step == Step.CLEANING && exact()) {
-                // The request timed out while the same editor stayed active.
-                deadline = SystemClock.elapsedRealtime() + 1000;
-                insert(original, "ChatGPT timed out. Inserted your original words.");
-            } else if (step != Step.RECOVER && original != null) {
-                hold("Return to the original field within one minute to recover your words.");
-            } else {
-                boolean timeout = step == Step.LISTENING;
-                close();
-                if (timeout) notifyUser("Voice typing timed out. Tap the mic to retry.");
-            }
+            if (step == Step.LISTENING) finishListening(true);
+            else if (step == Step.FINISHING) completeRecognition(null);
+            else if (step == Step.CLEANING) insert(original);
+            else close();
         }, millis);
     }
 
@@ -375,6 +418,8 @@ final class DictationSession {
         step = Step.IDLE;
         target = null;
         original = null;
+        draftKey = null;
+        detached = false;
         render();
     }
 

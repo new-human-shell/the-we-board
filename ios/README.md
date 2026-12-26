@@ -34,3 +34,9 @@ On a device, check first launch and cancellation, import a file with a disabled 
 ## Agent workshop
 
 Open Connect agent in the container app to add tools, custom key rows and keyboard settings. You can preview a request, install it, turn individual snippets off, restore a version or move snippets with a JSON export. The app uses browser sign-in and stores credentials in its own Keychain. The keyboard extension reads the applied settings from the App Group when opened. It has no account bridge. Text from another app and the keyboard's personal shortcuts stay out of agent requests.
+
+## GPT dictation
+
+Tap **Dictate with GPT** in the We Board app, speak and pause. A second tap finishes immediately. Grant microphone and speech permissions when prompted. The app saves the recording locally while Apple Speech transcribes it and sends the recognized words to your connected ChatGPT account for cleanup. Return to your text field and tap **Insert dictation** on the We Board keyboard. The original is available if cleanup fails. Saved dictations can be shared or deleted. You can retry or export a recording after an interruption.
+
+iOS reserves microphone capture for the containing app. The custom keyboard reads the latest saved text from its App Group, works without Full Access, and leaves the native iOS dictation button available on supported devices.

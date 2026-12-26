@@ -128,7 +128,7 @@ final class KeyboardSettings {
                 views.group(content, voice, cleanup, hide);
                 views.addParagraph(content, "Tap the mic and speak. Android handles speech and may use the internet. "
                         + "A GPT badge means only the transcript goes to ChatGPT for cleanup before insertion. "
-                        + "Tap the mic again to cancel. We Board never sends the message.");
+                        + "Pause to finish, or tap the stop button. If the field closes, return and tap Insert saved dictation. We Board never sends the message.");
             }
             case EMOJI -> views.group(content, emojiKey(), emojiSize());
             case CLIPBOARD -> showClipboard(content);

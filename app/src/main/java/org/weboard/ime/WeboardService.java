@@ -56,6 +56,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
     private AudioManager audio;
     private int capsFlags;
     private boolean directLetter;
+    private boolean selectionRange;
     private DictionaryRepository repository;
     private CandidateEngine engine = new CandidateEngine(Collections.emptyList());
     private long indexedVersion = -1;
@@ -209,6 +210,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
 
     @Override public void onStartInput(EditorInfo info, boolean restarting) {
         super.onStartInput(info, restarting);
+        selectionRange = info != null && info.initialSelStart != info.initialSelEnd;
         if (restarting && getCurrentInputConnection() != null) {
             getCurrentInputConnection().finishComposingText();
         }
@@ -326,6 +328,11 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
     @Override public void onUpdateSelection(int oldStart, int oldEnd, int newStart, int newEnd,
                                             int candidatesStart, int candidatesEnd) {
         super.onUpdateSelection(oldStart, oldEnd, newStart, newEnd, candidatesStart, candidatesEnd);
+        selectionRange = newStart != newEnd;
+        if (selectionRange && (newStart != oldStart || newEnd != oldEnd)) {
+            // A selection made while GPT is working must not be replaced by a late reply.
+            dictation.onLeavingEditor();
+        }
         boolean typedLetter = directLetter && oldStart == oldEnd && newStart == newEnd
                 && newStart == oldStart + 1;
         directLetter = false;
@@ -893,12 +900,26 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
 
+    boolean commitDictation(InputConnection connection, String words) {
+        // The user may have typed another word while waiting for transcription.
+        // Preserve the keyboard's current composing span when committing the result.
+        if (connection != getCurrentInputConnection()) return false;
+        if (!selectionRange && !suppressCorrections) {
+            // Only inspect the adjacent code points locally. Some editors decline context reads.
+            try {
+                words = DictationSpacing.atCursor(connection.getTextBeforeCursor(2, 0),
+                        words, connection.getTextAfterCursor(2, 0));
+            } catch (RuntimeException unavailable) { /* Keep the transcript verbatim. */ }
+        }
+        return connection == getCurrentInputConnection() && commitLiteral(connection, words);
+    }
+
     boolean cleanDictation() {
         return preferences != null && preferences.shared().getBoolean(DictationSession.CLEANUP, true);
     }
 
-    void voiceStatus(boolean cleanup, String status, boolean recover) {
-        if (panel != null && !destroyed) panel.setVoiceStatus(cleanup, status, recover);
+    void voiceStatus(boolean cleanup, String status, boolean recover, boolean listening) {
+        if (panel != null && !destroyed) panel.setVoiceStatus(cleanup, status, recover, listening);
     }
 
     boolean allowsDictation() {

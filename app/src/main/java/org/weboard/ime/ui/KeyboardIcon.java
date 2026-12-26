@@ -72,6 +72,10 @@ final class KeyboardIcon extends View {
                 break;
             case MIC:
                 paint.setStyle(Paint.Style.FILL);
+                if (expanded) {
+                    canvas.drawRoundRect(5,5,19,19,2,2,paint);
+                    break;
+                }
                 canvas.drawRoundRect(9,2,15,14,3,3,paint);
                 paint.setStyle(Paint.Style.STROKE);
                 canvas.drawArc(6,5,18,17,0,180,false,paint);

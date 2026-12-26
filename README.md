@@ -70,9 +70,9 @@ images. These tools depend on the receiving app and installed services.
 
 ## Dictation
 
-Tap the microphone in an ordinary text field and speak. We Board inserts the result at the cursor and never presses Send. Tap again to cancel. Private fields and fields that disallow dictation are excluded.
+Tap the microphone in an ordinary text field and speak. We Board inserts the result at the cursor and never presses Send. Pause to finish, or tap the stop button. The strip shows partial words when the speech provider supplies them. Private fields and fields that disallow dictation are excluded.
 
-**Voice typing → Clean up dictation with ChatGPT** starts on. With a connected account the GPT badge appears and only the transcript goes to ChatGPT for cleanup. This can use credits. Turn it off for ordinary dictation. Android handles speech recognition and may use a network service. Grant microphone access when Android asks. If cleanup fails, you can still recover the original words in the same field.
+**Voice typing → Clean up dictation with ChatGPT** starts on. With a connected account the GPT badge appears and only the transcript goes to ChatGPT for cleanup. This can use credits. Turn it off for ordinary dictation. Android handles speech recognition and may use a network service. Grant microphone access when Android asks. If cleanup fails, the original words are inserted automatically. If the field closes or rejects the insert, return to it and tap **Insert saved dictation**. Uninserted transcripts stay in private app storage for recovery for up to seven days. Successful insertion clears that draft.
 
 ## Optional agent tools on Android
 

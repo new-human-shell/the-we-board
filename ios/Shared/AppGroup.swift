@@ -1,7 +1,12 @@
 import Foundation
+#if canImport(DarwinNotify)
+import DarwinNotify
+#else
+import notify
+#endif
 
 // A keyboard without Full Access can read the containing app’s shared files.
-// Only the settings app writes this file. No keystrokes are stored.
+// Only the containing app writes shared files.
 enum AppGroup {
     private static func url() throws -> URL {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "WeBoardGroup") as? String,
@@ -22,7 +27,30 @@ enum AppGroup {
         return try JSONDecoder().decode(KeyboardLayer.self, from: Data(contentsOf: file))
     }
 
+    static let dictationNotification = "org.weboard.ime.dictation.updated"
+
+    private static func dictationURL() throws -> URL {
+        try url().deletingLastPathComponent().appendingPathComponent("dictation.json")
+    }
+
+    static func dictations() throws -> [DictationDraft] {
+        let file = try dictationURL()
+        guard FileManager.default.fileExists(atPath: file.path) else { return [] }
+        return try JSONDecoder().decode([DictationDraft].self, from: Data(contentsOf: file))
+    }
+
     #if !KEYBOARD_EXTENSION
+        static func saveDictations(_ drafts: [DictationDraft]) throws {
+            let file = try dictationURL()
+            try JSONEncoder().encode(drafts).write(to: file, options: [.atomic, .completeFileProtection])
+            var sharedFile = file
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try sharedFile.setResourceValues(values)
+            notify_post(dictationNotification)
+        }
+
+
         static func setLayer(_ raw: String) throws {
             let data = Data(raw.utf8)
             guard data.count <= Settings.maxBytes else { throw SetupError.tooLarge }
