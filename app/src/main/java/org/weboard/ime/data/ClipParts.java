@@ -57,6 +57,9 @@ public final class ClipParts {
             int start = linked.getSpanStart(span), end = linked.getSpanEnd(span);
             boolean email = span.getURL().startsWith("mailto:");
             if (!email) {
+                // Linkify can stop at a word boundary before a trailing slash when
+                // the URL is followed by whitespace. Keep that slash as copied.
+                while (end < text.length() && text.charAt(end) == '/') end++;
                 while (end > start && ".,;!:".indexOf(text.charAt(end - 1)) >= 0) end--;
                 if (end > start && text.charAt(end - 1) == ')' &&
                         text.substring(start, end).chars().filter(c -> c == ')').count()

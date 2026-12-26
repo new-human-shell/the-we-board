@@ -25,7 +25,10 @@ public class ClipPartsTest {
         assertEquals(List.of("Fox@Example.com", "https://example.org/a?q=42", "+1 (512) 555-0142",
                 "140 Pine St, Austin, TX 78701"), values);
         assertTrue(ClipParts.extract("Fox@Example.com", null).isEmpty());
-        assertEquals(1, ClipParts.extract("Eat. https://example.org/ and https://example.org/", null).size());
+        String repeated = "Eat. https://example.org/ and https://example.org/";
+        List<ClipParts.Part> unique = ClipParts.extract(repeated, null);
+        assertEquals(1, unique.size());
+        assertEquals("https://example.org/", unique.get(0).text(repeated));
     }
 
     @Test public void platformClassificationHandlesOtherScriptsAndIsBoundToOriginalText() {

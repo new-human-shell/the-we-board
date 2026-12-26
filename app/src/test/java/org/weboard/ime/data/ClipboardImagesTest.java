@@ -7,6 +7,14 @@ import android.content.ContentResolver;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.provider.OpenableColumns;
+import android.text.InputType;
+import android.view.View;
+import android.view.inputmethod.BaseInputConnection;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.InputContentInfo;
+import org.robolectric.Robolectric;
+import org.weboard.ime.WeboardService;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -74,6 +82,46 @@ public class ClipboardImagesTest {
         history.change(Set.of(id), null, now);
         assertFalse(ClipboardImages.file(app, id).exists());
         assertNull(resolver.getType(local));
+    }
+
+    public static class ImageIme extends WeboardService {
+        final EditorInfo editor = new EditorInfo();
+        InputConnection connection;
+        @Override public EditorInfo getCurrentInputEditorInfo() { return editor; }
+        @Override public InputConnection getCurrentInputConnection() { return connection; }
+    }
+
+    @Test public void selectedImageCommitsOnlyToAnActiveCompatibleEditorWithAReadGrant() throws Exception {
+        String id = ClipboardImages.copy(app, source);
+        long now = System.currentTimeMillis();
+        assertTrue(history.addImage(id, now, true, now));
+        var service = Robolectric.buildService(ImageIme.class).create();
+        try {
+            ImageIme ime = service.get();
+            java.util.List<Uri> committed = new java.util.ArrayList<>();
+            ime.connection = new BaseInputConnection(new View(app), true) {
+                @Override public boolean commitContent(InputContentInfo content, int flags, android.os.Bundle opts) {
+                    assertEquals(InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, flags);
+                    assertEquals("image/png", content.getDescription().getMimeType(0));
+                    committed.add(content.getContentUri());
+                    return true;
+                }
+            };
+            ime.editor.inputType = InputType.TYPE_CLASS_TEXT;
+            ime.editor.contentMimeTypes = new String[]{"image/jpeg"};
+            ime.onStartInput(ime.editor, false);
+            ime.onStartInputView(ime.editor, false);
+            ime.onPasteClip(id);
+            assertTrue(committed.isEmpty());
+            ime.editor.contentMimeTypes = new String[]{"image/*"};
+            ime.onPasteClip(id);
+            assertEquals(java.util.List.of(ClipboardImages.uri(app, id)), committed);
+            ime.onFinishInputView(false);
+            ime.onPasteClip(id);
+            assertEquals(1, committed.size());
+        } finally {
+            service.destroy();
+        }
     }
 
     @Test public void oversizedAndNonImageSourcesLeaveNoFileAndRecentImagesExpire() throws Exception {
