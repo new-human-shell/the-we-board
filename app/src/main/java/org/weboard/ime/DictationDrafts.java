@@ -6,14 +6,17 @@ import android.net.Uri;
 import android.view.inputmethod.EditorInfo;
 
 import java.util.UUID;
+import java.io.File;
 
-/** Only uninserted speech is kept, in app-private storage excluded from backups. */
+/** Private recovery for pending dictations and the most recent inserted recording. */
 final class DictationDrafts {
     private static final long RETENTION = 7L * 24 * 60 * 60 * 1000;
     private final SharedPreferences drafts;
+    private final File recordings;
     private long lastPrune;
 
     DictationDrafts(Context context) {
+        recordings = new File(context.getNoBackupFilesDir(), "dictation");
         drafts = context.getSharedPreferences("pending_dictation", Context.MODE_PRIVATE);
     }
 
@@ -30,7 +33,54 @@ final class DictationDrafts {
 
     void save(String key, String words) { drafts.edit().putString(key, words).apply(); }
     String words(String key) { return drafts.getString(key, null); }
-    void remove(String key) { drafts.edit().remove(key).apply(); }
+    File audio(String key) {
+        String id = key.substring(key.lastIndexOf('/') + 1);
+        return new File(recordings, UUID.fromString(id).toString() + ".wav");
+    }
+
+    File beginAudio(String key) {
+        if (!recordings.isDirectory() && !recordings.mkdirs())
+            throw new IllegalStateException("Cannot create recording directory");
+        // Register the recovery path before opening the mic.
+        if (!drafts.edit().putString(key, "").commit())
+            throw new IllegalStateException("Cannot register recording");
+        return audio(key);
+    }
+
+    static boolean inserted(String key) { return key.startsWith("inserted/"); }
+
+    void finish(String key) {
+        if (audio(key).length() <= DictationRecording.HEADER) {
+            remove(key);
+            return;
+        }
+        // Keep one completed take accessible from settings, outside the editor retry list.
+        java.util.Set<String> previous = drafts.getAll().keySet();
+        if (!drafts.edit().remove(key).putString("inserted/" + key, words(key)).commit()) return;
+        for (String item : previous) if (inserted(item)) remove(item);
+    }
+
+    void remove(String key) {
+        audio(key).delete();
+        drafts.edit().remove(key).apply();
+    }
+
+    java.util.List<String> recordings() {
+        java.util.List<String> keys = new java.util.ArrayList<>();
+        for (String key : drafts.getAll().keySet()) {
+            if (created(key) < System.currentTimeMillis() - RETENTION) remove(key);
+            else if (audio(key).length() > DictationRecording.HEADER) keys.add(key);
+        }
+        keys.sort((a, b) -> Long.compare(audio(b).lastModified(), audio(a).lastModified()));
+        return keys;
+    }
+
+    private static long created(String key) {
+        int end = key.lastIndexOf('/');
+        int begin = key.lastIndexOf('/', end - 1);
+        try { return Long.parseLong(key.substring(begin + 1, end)); }
+        catch (RuntimeException invalid) { return 0; }
+    }
 
     String latest(EditorInfo editor, int uid) {
         String prefix = scope(editor, uid);
@@ -40,15 +90,12 @@ final class DictationDrafts {
         SharedPreferences.Editor expired = null;
         for (String key : drafts.getAll().keySet()) {
             if (!prune && !key.startsWith(prefix)) continue;
-            int end = key.lastIndexOf('/');
-            int begin = key.lastIndexOf('/', end - 1);
-            long created;
-            try { created = Long.parseLong(key.substring(begin + 1, end)); }
-            catch (RuntimeException invalid) { created = 0; }
-            if (created < now - RETENTION) {
+            if (created(key) < now - RETENTION) {
                 if (expired == null) expired = drafts.edit();
                 expired.remove(key);
-            } else if (key.startsWith(prefix) && (latest == null || key.compareTo(latest) > 0)) {
+                audio(key).delete();
+            } else if (key.startsWith(prefix) && (audio(key).length() > DictationRecording.HEADER
+                    || !drafts.getString(key, "").isEmpty()) && (latest == null || key.compareTo(latest) > 0)) {
                 latest = key;
             }
         }

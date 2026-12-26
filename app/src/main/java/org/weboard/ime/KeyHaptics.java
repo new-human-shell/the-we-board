@@ -1,8 +1,14 @@
 package org.weboard.ime;
 
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.res.Resources;
+import android.database.ContentObserver;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
@@ -13,53 +19,79 @@ import android.view.View;
 
 import org.weboard.ime.data.ImePreferences;
 
-/** Cache the selected effect outside the touch path. The system owns the default tick. */
+/** Resolve settings outside the touch path. Android supplies the device-specific keyboard tick. */
 final class KeyHaptics {
     private static final int RELEASE_AFTER_MS = 200;
+    private static final String KEYBOARD_ENABLED = "keyboard_vibration_enabled";
+    private static final String KEYBOARD_INTENSITY = "keyboard_vibration_intensity";
     private final Vibrator motor;
     private final boolean system;
     private final VibrationEffect custom;
+    private final ContentResolver resolver;
+    private ContentObserver observer;
+    private boolean enabled = true;
     private long lastPress = -1;
 
     static Intent systemSettings() {
-        return new Intent("android.settings.KEYBOARD_VIBRATION_SETTINGS")
-                .setPackage("com.android.settings");
+        return new Intent("android.settings.KEYBOARD_VIBRATION_SETTINGS").setPackage("com.android.settings");
     }
 
     static boolean systemControlled(Context context) {
-        return Build.VERSION.SDK_INT >= 34
-                && systemSettings().resolveActivity(context.getPackageManager()) != null;
+        return Build.VERSION.SDK_INT >= 34 && context.getPackageManager()
+                .resolveActivity(systemSettings(), PackageManager.MATCH_DEFAULT_ONLY) != null;
     }
 
-    static boolean supportsClick(Vibrator motor) {
-        return Build.VERSION.SDK_INT >= 30 && motor != null
-                && motor.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_CLICK);
+    private static boolean supportsSystemIntensity(Resources resources) {
+        if (Build.VERSION.SDK_INT < 37) return false;
+        try {
+            // Compile against API 35. SDK_INT_FULL is public on newer Android releases.
+            if (Build.VERSION.class.getField("SDK_INT_FULL").getInt(null) < 3_700_002) return false;
+            int id = resources.getIdentifier("config_keyboardVibrationSettingsIntensitySupported", "bool", "android");
+            return id != 0 && resources.getBoolean(id);
+        } catch (ReflectiveOperationException | Resources.NotFoundException unavailable) { return false; }
     }
 
     KeyHaptics(Context context, ImePreferences preferences) {
         motor = context.getSystemService(Vibrator.class);
-        int strength = preferences.haptics() ? preferences.hapticIntensity() : 0;
-        system = strength != 0 && (strength < 0 || systemControlled(context));
-        if (system || strength <= 0 || motor == null || !motor.hasVibrator()) {
-            custom = null;
-        } else if (Build.VERSION.SDK_INT >= 30 && supportsClick(motor)) {
-            custom = VibrationEffect.startComposition()
-                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, strength * .01f)
-                    .compose();
-        } else {
-            custom = VibrationEffect.createOneShot(strength, VibrationEffect.DEFAULT_AMPLITUDE);
+        resolver = context.getContentResolver();
+        boolean managed = systemControlled(context);
+        int strength = preferences.hapticIntensity();
+        system = managed || preferences.haptics() && strength < 0;
+        custom = !system && preferences.haptics() && strength > 0 && motor != null && motor.hasVibrator()
+                ? VibrationEffect.createOneShot(strength, VibrationEffect.DEFAULT_AMPLITUDE) : null;
+        if (managed) {
+            boolean intensity = supportsSystemIntensity(context.getResources());
+            observer = new ContentObserver(new Handler(Looper.getMainLooper())) {
+                @Override public void onChange(boolean selfChange) { readSystem(intensity); }
+            };
+            for (String key : new String[]{"vibrate_on", KEYBOARD_ENABLED, KEYBOARD_INTENSITY}) {
+                try { resolver.registerContentObserver(Settings.System.getUriFor(key), false, observer); }
+                catch (SecurityException ignored) { /* Android still applies its own haptic policy. */ }
+            }
+            readSystem(intensity);
         }
+    }
+
+    private void readSystem(boolean supportsIntensity) {
+        try {
+            int level = supportsIntensity ? Settings.System.getInt(resolver, KEYBOARD_INTENSITY, -1) : -1;
+            enabled = Settings.System.getInt(resolver, "vibrate_on", 1) != 0 &&
+                    (level >= 0 ? level > 0 : Settings.System.getInt(resolver, KEYBOARD_ENABLED, 1) != 0);
+        } catch (SecurityException unavailable) { enabled = true; }
+    }
+
+    void close() {
+        if (observer != null) resolver.unregisterContentObserver(observer);
+        observer = null;
     }
 
     void press(View keyboard) {
         lastPress = -1;
-        if (keyboard == null || !keyboard.isHapticFeedbackEnabled()) return;
+        if (!enabled || keyboard == null || !keyboard.isHapticFeedbackEnabled()) return;
         if (system) {
-            keyboard.performHapticFeedback(Build.VERSION.SDK_INT >= 27
-                    ? HapticFeedbackConstants.KEYBOARD_PRESS : HapticFeedbackConstants.KEYBOARD_TAP);
+            keyboard.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
             lastPress = SystemClock.uptimeMillis();
-        } else if (custom != null && Settings.System.getInt(keyboard.getContext().getContentResolver(),
-                Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) != 0) {
+        } else if (custom != null) {
             if (Build.VERSION.SDK_INT >= 33) {
                 motor.vibrate(custom, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH));
             } else {
@@ -71,10 +103,8 @@ final class KeyHaptics {
     void release(View keyboard) {
         long down = lastPress;
         lastPress = -1;
-        if (down < 0 || SystemClock.uptimeMillis() - down <= RELEASE_AFTER_MS
+        if (!enabled || down < 0 || SystemClock.uptimeMillis() - down <= RELEASE_AFTER_MS
                 || keyboard == null || !keyboard.isHapticFeedbackEnabled()) return;
-        // Android 8.0 has KEYBOARD_TAP but no supported release effect.
-        if (Build.VERSION.SDK_INT >= 27)
-            keyboard.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_RELEASE);
+        if (Build.VERSION.SDK_INT >= 27) keyboard.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_RELEASE);
     }
 }

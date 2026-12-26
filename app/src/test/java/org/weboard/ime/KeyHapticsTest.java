@@ -48,7 +48,37 @@ public class KeyHapticsTest {
                 HapticFeedbackConstants.KEYBOARD_RELEASE), events);
     }
 
-    @Test public void customClickUsesSelectedPercentageAndTouchUsage() {
+    @Test public void systemKeyboardSettingsControlManagedDevicesEvenWithAnOldLocalOverride() {
+        Application app = RuntimeEnvironment.getApplication();
+        android.content.pm.ResolveInfo activity = new android.content.pm.ResolveInfo();
+        activity.activityInfo = new android.content.pm.ActivityInfo();
+        activity.activityInfo.applicationInfo = new android.content.pm.ApplicationInfo();
+        activity.activityInfo.packageName = "com.android.settings";
+        activity.activityInfo.applicationInfo.packageName = "com.android.settings";
+        activity.activityInfo.name = "KeyboardVibration";
+        activity.isDefault = true;
+        Shadows.shadowOf(app.getPackageManager()).addResolveInfoForIntent(KeyHaptics.systemSettings(), activity);
+        assertTrue(KeyHaptics.systemControlled(app));
+        ImePreferences preferences = new ImePreferences(app);
+        preferences.shared().edit().putBoolean(ImePreferences.HAPTICS, false)
+                .putInt(ImePreferences.HAPTIC_INTENSITY, 0).commit();
+        List<Integer> events = new ArrayList<>();
+        View keyboard = new View(app) {
+            @Override public boolean performHapticFeedback(int kind) { return events.add(kind); }
+        };
+        Settings.System.putInt(app.getContentResolver(), "vibrate_on", 1);
+        Settings.System.putInt(app.getContentResolver(), "keyboard_vibration_enabled", 1);
+        KeyHaptics haptics = new KeyHaptics(app, preferences);
+        haptics.press(keyboard);
+        Settings.System.putInt(app.getContentResolver(), "keyboard_vibration_enabled", 0);
+        app.getContentResolver().notifyChange(Settings.System.getUriFor("keyboard_vibration_enabled"), null);
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        haptics.press(keyboard);
+        haptics.close();
+        assertEquals(List.of(HapticFeedbackConstants.KEYBOARD_TAP), events);
+    }
+
+    @Test public void customDurationUsesMillisecondsEvenWhenClickPrimitivesAreAvailable() {
         Application app = RuntimeEnvironment.getApplication();
         ImePreferences preferences = new ImePreferences(app);
         Settings.System.putInt(app.getContentResolver(), Settings.System.HAPTIC_FEEDBACK_ENABLED, 1);
@@ -59,8 +89,7 @@ public class KeyHapticsTest {
         shadow.setSupportedPrimitives(List.of(click));
         KeyHaptics haptics = new KeyHaptics(app, preferences);
         haptics.press(new View(app));
-        assertEquals(List.of(new ShadowVibrator.PrimitiveEffect(click, .35f, 0)),
-                shadow.getPrimitiveSegmentsInPrimitiveEffects());
+        assertEquals(35L, shadow.getMilliseconds());
         VibrationAttributes attributes = (VibrationAttributes) shadow.getVibrationAttributesFromLastVibration();
         assertEquals(VibrationAttributes.USAGE_TOUCH, attributes.getUsage());
     }

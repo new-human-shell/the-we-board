@@ -138,17 +138,38 @@ precondition(recoveredDictations == [secondDictation, firstDictation])
 precondition(recoveredDictations[0].original == "another thought" && recoveredDictations[0].text == "Another thought.")
 precondition(recoveredDictations[1].text == "first thought")
 
-var endpoint = DictationEndpoint()
-precondition(!endpoint.finished(at: 4, power: -70))
-precondition(!endpoint.finished(at: 5, power: -30))
-precondition(!endpoint.finished(at: 6.8, power: -65))
-precondition(!endpoint.finished(at: 7, power: -22))
-precondition(!endpoint.finished(at: 8.8, power: -65))
-precondition(endpoint.finished(at: 9.5, power: -65))
-var silentStart = DictationEndpoint()
-precondition(!silentStart.finished(at: 3, power: -60))
-precondition(silentStart.finished(at: 12, power: -60))
-print("Dictation endpoint, draft recovery and original preservation tests passed.")
+precondition(secondDictation.insertion(before: "Hello.", after: nil) == " Another thought.")
+precondition(secondDictation.insertion(before: "Hello  ", after: nil) == "Another thought.")
+precondition(secondDictation.insertion(before: "", after: "Next") == "Another thought. ")
+let literalChinese = DictationDraft(id: UUID(), original: "世界", polished: nil)
+precondition(literalChinese.insertion(before: "你好", after: "。") == "世界")
+
+// Scan a complete saved take, including a silence long enough to end several
+// native requests, long continuous speech and a final short phrase.
+let sampleRate = 100
+var levels = [Float](repeating: 0.4, count: 40)
+levels += [Float](repeating: 0, count: 200)
+levels += [Float](repeating: 0.4, count: 600)
+levels += [Float](repeating: 0, count: 40)
+levels += [0.9, 0.9]
+var windows = [DictationWindow]()
+var window = DictationWindow()
+for peak in levels {
+    if window.add(frames: 5, peak: peak, rate: sampleRate) {
+        windows.append(window)
+        window = DictationWindow()
+    }
+}
+if window.frames > 0 { windows.append(window) }
+precondition(windows.reduce(0) { $0 + $1.frames } == levels.count * 5)
+precondition(windows.allSatisfy { $0.frames <= 25 * sampleRate })
+precondition(windows.contains(where: { !$0.hasAudio }))
+precondition(windows.last?.hasAudio == true)
+let longWindow = windows.first { $0.frames == 25 * sampleRate }!
+precondition(longWindow.resumeFrame(after: 4.5, rate: sampleRate) == 450)
+precondition(longWindow.resumeFrame(after: 24.9, rate: sampleRate) == nil)
+precondition(longWindow.resumeFrame(after: 0, rate: sampleRate) == nil)
+print("Continuous dictation windows, early final recovery and saved draft tests passed.")
 
 let originalGroup = "group.org.weboard.ime"
 let teamGroup = originalGroup + ".TEAM123456"
@@ -166,3 +187,38 @@ let altInfo: [String: Any] = ["WeBoardGroup": originalGroup, "ALTAppGroups": ["g
 precondition(SigningGroup.identifier(in: altInfo, profile: Data()) == teamGroup)
 precondition(SigningGroup.identifier(in: [:], profile: signedProfile) == nil)
 print("Personal-signing shared keyboard group checks passed.")
+
+// Exercise the packaged lexicon even when UITextChecker supplies no guesses for an unknown spelling.
+let english = EnglishTyping(tsv: try String(contentsOfFile: CommandLine.arguments[1], encoding: .utf8))
+let errors = try String(contentsOfFile: "../tests/english-thumb-errors.tsv", encoding: .utf8)
+var exactCount = 0, topTwoCount = 0, wrongAutomatic = 0, sampleCount = 0
+for line in errors.split(whereSeparator: \.isNewline) where !line.hasPrefix("#") {
+    let pair = line.split(separator: "\t").map(String.init)
+    let word = pair[0], intended = pair[1]
+    let match = english.matches(word, known: false, guesses: [])
+    let completions = english.completions([], for: word)
+    let suggestions = Typing.suggestions(word: word, known: english.recognizes(word), guesses: match.guesses,
+        completions: completions, shortcuts: [], leadingGuesses: match.leading, allowAutomatic: match.automatic,
+        preferCompletions: english.prefersCompletions(for: word, among: completions))
+    if suggestions.items.first == intended { exactCount += 1 }
+    if suggestions.items.prefix(2).contains(intended) { topTwoCount += 1 }
+    if match.automatic, let corrected = Typing.replacement(for: word, guesses: match.guesses), corrected != intended {
+        wrongAutomatic += 1
+    }
+    sampleCount += 1
+}
+print("English typo sample: first \(exactCount), top two \(topTwoCount)/\(sampleCount), wrong automatic \(wrongAutomatic).")
+precondition(sampleCount == 542 && topTwoCount >= 410 && wrongAutomatic <= 12)
+let protectedWords = try String(contentsOfFile: "../tests/english-keep-literal.txt", encoding: .utf8)
+for line in protectedWords.split(whereSeparator: \.isNewline) where !line.hasPrefix("#") {
+    let q = String(line)
+    let result = english.matches(q, known: false, guesses: [])
+    precondition(!result.automatic || Typing.replacement(for: q, guesses: result.guesses) == nil, q)
+}
+precondition(english.completions([], for: "keybo").prefix(2).contains("keyboard"))
+precondition(english.matches("gppd", known: false, guesses: []).guesses.first == "good")
+
+let hel = english.completions([], for: "hel")
+let helChoices = Typing.suggestions(word: "hel", known: true, guesses: [], completions: hel,
+    shortcuts: ["𒀭"], preferCompletions: english.prefersCompletions(for: "hel", among: hel)).items
+precondition(helChoices.starts(with: ["help", "hello", "𒀭"]) && helChoices.contains("hel"))

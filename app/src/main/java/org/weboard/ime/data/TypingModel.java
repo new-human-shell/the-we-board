@@ -73,9 +73,11 @@ public final class TypingModel {
         }
         if (!language.equals("te-IN") && key.length() >= 2 && key.length() <= 22) {
             corrections(key, !known, next, ranking);
-            if (!known && words.spelling != null && key.length() >= 5 && ranking.needsAlternatives()) {
-                boolean allowAuto = ranking.size == 0 && !words.hasPrefix(start, key);
-                words.spelling.suggest(key, next, allowAuto, ranking);
+            if (!known && words.spelling != null && key.length() == 4) {
+                nearbyPairs(key, next, ranking);
+            }
+            if (!known && words.spelling != null && key.length() >= 5 && !words.hasPrefix(start, key)) {
+                words.spelling.suggest(key, next, ranking);
             }
         }
         return ranking.finish();
@@ -180,7 +182,7 @@ public final class TypingModel {
                 char typed = key.charAt(i);
                 String rest = right.substring(1);
                 boolean doubled = i > 0 && key.charAt(i - 1) == typed;
-                correction(left + rest, doubled ? 22 : 75, auto && (doubled || key.length() >= 5 && (words.spelling == null || i < key.length() - 1)), next, result);
+                correction(left + rest, doubled ? 22 : 75, auto && (doubled && (i != 1 || key.length() > 4) || key.length() >= 5 && (words.spelling == null || i < key.length() - 1)), next, result);
                 if (!rest.isEmpty() && typed != rest.charAt(0)) {
                     correction(left + rest.charAt(0) + typed + rest.substring(1), 24, auto, next, result);
                 }
@@ -195,6 +197,27 @@ public final class TypingModel {
                     boolean doubled = i > 0 && key.charAt(i - 1) == c;
                     correction(left + c + right, doubled ? 15 : 64, auto && i < key.length(), next, result);
                 }
+            }
+        }
+    }
+
+    // Short words cannot use the five-letter index. Two adjacent-key misses
+    // still make useful manual suggestions when the frequency evidence is strong.
+    private void nearbyPairs(String key, String[] next, Ranking ranking) {
+        char[] typed = key.toCharArray();
+        for (int i = 0; i < typed.length; i++) {
+            for (int j = i + 1; j < typed.length; j++) {
+                for (char a : words.keyboard.letters) {
+                    if (a == key.charAt(i) || !words.keyboard.near(a, key.charAt(i))) continue;
+                    typed[i] = a;
+                    for (char b : words.keyboard.letters) {
+                        if (b == key.charAt(j) || !words.keyboard.near(b, key.charAt(j))) continue;
+                        typed[j] = b;
+                        correction(new String(typed), 74, false, next, ranking);
+                    }
+                    typed[j] = key.charAt(j);
+                }
+                typed[i] = key.charAt(i);
             }
         }
     }
@@ -233,10 +256,6 @@ public final class TypingModel {
             this.gesture = gesture;
             initial = !query.isEmpty() && Character.isUpperCase(query.charAt(0));
             upper = initial && query.length() > 1 && query.equals(query.toUpperCase(Locale.ROOT));
-        }
-
-        boolean needsAlternatives() {
-            return size < 2 || scores[1] < 65;
         }
 
         boolean accepts(int score) {
@@ -387,7 +406,7 @@ public final class TypingModel {
         private final int[] seen;
         private final int[] letters;
         private final int[] keys = new int[10]; // five choose three
-        private final int[][] distance = new int[3][26]; // query limit 22, plus two edits
+        private final int[][] distance = new int[3][26]; // query limit 22, plus three edits and the empty prefix
         private int searchId;
 
         EnglishSpelling(Words words) {
@@ -443,7 +462,14 @@ public final class TypingModel {
             return count;
         }
 
-        void suggest(String key, String[] next, boolean allowAuto, Ranking ranking) {
+        // Reserve enough bits for the sum of three penalties. Prefer the fewest
+        // edits, then the most plausible thumb movement within that distance.
+        private static final int EDIT = 512;
+        private static final int FAR = 4 * EDIT;
+
+        void suggest(String key, String[] next, Ranking ranking) {
+            int limit = key.length() >= 8 ? 3 : 2;
+            boolean noSingleEdit = ranking.size == 0;
             int count = signatures(key, 0);
             int typedLetters = letterMask(key, 0, key.length());
             if (++searchId == 0) {
@@ -455,50 +481,56 @@ public final class TypingModel {
                     int row = rows[entry];
                     if (seen[row] == searchId) continue;
                     seen[row] = searchId;
-                    // Two edits can introduce or remove at most two distinct letters.
-                    if (Integer.bitCount(typedLetters & ~letters[row]) > 2
-                            || Integer.bitCount(letters[row] & ~typedLetters) > 2) continue;
+                    if (Integer.bitCount(typedLetters & ~letters[row]) > limit
+                            || Integer.bitCount(letters[row] & ~typedLetters) > limit) continue;
                     int length = words.length(row);
-                    if (Math.abs(key.length() - length) > 2) continue;
+                    if (Math.abs(key.length() - length) > limit) continue;
                     int weight = words.weight(row);
-                    if (!ranking.accepts(weight - 120 + (next.length == 0 ? 0 : 32))) continue;
-                    if (!twoEdits(key, row, length)) continue;
+                    if (!ranking.accepts(weight - 44 + (next.length == 0 ? 0 : 32))) continue;
+                    int cost = editCost(key, row, length, limit);
+                    int edits = cost / EDIT;
+                    if (edits < 2 || edits > limit) continue;
+                    int penalty = cost % EDIT;
                     String display = words.display(row);
-                    int score = weight - 120 + contextBonus(display, next);
-                    boolean correct = allowAuto && key.length() >= 7 && weight >= 110
-                            && key.charAt(0) == display.charAt(0)
+                    int score = weight - penalty + contextBonus(display, next);
+                    boolean anchored = key.charAt(0) == display.charAt(0)
                             && key.charAt(key.length() - 1) == display.charAt(display.length() - 1);
+                    boolean correct = noSingleEdit && key.length() >= 7 && weight >= 108 && anchored
+                            && edits == 2 && penalty <= 128 && !Character.isUpperCase(display.charAt(0));
                     ranking.offer(display, score, correct, false, 28);
                 }
             }
         }
 
-        /** Banded optimal string alignment distance; a neighbouring swap costs one edit. */
-        private boolean twoEdits(String key, int row, int length) {
+        /** Banded optimal string alignment with QWERTY substitutions and repeated-letter gaps. */
+        private int editCost(String key, int row, int length, int limit) {
             int[] before = distance[0], previous = distance[1], current = distance[2];
-            for (int j = 0; j <= length; j++) previous[j] = j;
             int offset = words.offsets[row];
+            for (int j = 0; j <= length; j++) previous[j] = j * (EDIT + 60);
             for (int i = 1; i <= key.length(); i++) {
-                int first = Math.max(1, i - 2), last = Math.min(length, i + 2);
-                current[first - 1] = first == 1 ? i : 3;
-                if (last < length) current[last + 1] = 3;
-                int best = 3;
+                int first = Math.max(1, i - limit), last = Math.min(length, i + limit);
+                current[first - 1] = first == 1 ? i * (EDIT + 60) : FAR;
+                if (last < length) current[last + 1] = FAR;
+                int best = FAR;
                 char typed = key.charAt(i - 1);
+                int deletion = EDIT + (i > 1 && typed == key.charAt(i - 2) ? 22 : 60);
                 for (int j = first; j <= last; j++) {
                     char actual = words.text.charAt(offset + j - 1);
-                    int edits = Math.min(previous[j] + 1, current[j - 1] + 1);
-                    edits = Math.min(edits, previous[j - 1] + (typed == actual ? 0 : 1));
+                    int insertion = EDIT + (j > 1 && actual == words.text.charAt(offset + j - 2) ? 22 : 60);
+                    int cost = Math.min(previous[j] + deletion, current[j - 1] + insertion);
+                    int substitution = typed == actual ? 0 : EDIT + (words.keyboard.near(typed, actual) ? 37 : 83);
+                    cost = Math.min(cost, previous[j - 1] + substitution);
                     if (i > 1 && j > 1 && key.charAt(i - 2) == actual
                             && typed == words.text.charAt(offset + j - 2)) {
-                        edits = Math.min(edits, before[j - 2] + 1);
+                        cost = Math.min(cost, before[j - 2] + EDIT + 24);
                     }
-                    current[j] = edits;
-                    best = Math.min(best, edits);
+                    current[j] = cost;
+                    best = Math.min(best, cost);
                 }
-                if (best > 2) return false;
+                if (best >= (limit + 1) * EDIT) return FAR;
                 int[] swap = before; before = previous; previous = current; current = swap;
             }
-            return previous[length] == 2;
+            return previous[length];
         }
     }
 
@@ -506,6 +538,7 @@ public final class TypingModel {
         final char[] letters;
         final float[] x, y;
         final String keys;
+        private final boolean[][] asciiNear = new boolean[26][26];
 
         Geometry(String[] rows) {
             keys = String.join("", rows);
@@ -519,9 +552,18 @@ public final class TypingModel {
                     y[at++] = r;
                 }
             }
+            for (char a : letters) for (char b : letters) {
+                if (a >= 'a' && a <= 'z' && b >= 'a' && b <= 'z')
+                    asciiNear[a - 'a'][b - 'a'] = nearOnLayout(a, b);
+            }
         }
 
         boolean near(char a, char b) {
+            if (a >= 'a' && a <= 'z' && b >= 'a' && b <= 'z') return asciiNear[a - 'a'][b - 'a'];
+            return nearOnLayout(a, b);
+        }
+
+        private boolean nearOnLayout(char a, char b) {
             int i = keys.indexOf(a), j = keys.indexOf(b);
             return i >= 0 && j >= 0 && Math.hypot(x[i] - x[j], y[i] - y[j]) <= 1.5;
         }

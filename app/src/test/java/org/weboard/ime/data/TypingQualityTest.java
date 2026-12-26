@@ -53,4 +53,24 @@ public class TypingQualityTest {
             assertTrue(typed, suggest(typed).stream().noneMatch(c -> c.exact));
         }
     }
+
+    @Test public void frequentWordsSurviveMultipleThumbErrors() throws Exception {
+        int topTwo = 0, wrongAutomatic = 0, total = 0;
+        for (String line : Files.readAllLines(Paths.get("../tests/english-thumb-errors.tsv"))) {
+            if (line.startsWith("#") || line.isEmpty()) continue;
+            String[] pair = line.split("\t");
+            List<Candidate> result = suggest(pair[0]);
+            if (result.stream().limit(2).anyMatch(c -> c.output.equals(pair[1]))) topTwo++;
+            if (result.stream().anyMatch(c -> c.exact && !c.output.equals(pair[1]))) wrongAutomatic++;
+            total++;
+        }
+        assertEquals(542, total);
+        assertTrue("Top two: " + topTwo + "/" + total, topTwo >= 410);
+        assertTrue("Wrong automatic replacements: " + wrongAutomatic, wrongAutomatic <= 24);
+        for (String word : Files.readAllLines(Paths.get("../tests/english-keep-literal.txt"))) {
+            if (!word.startsWith("#") && !word.isEmpty())
+                assertTrue(word, suggest(word).stream().noneMatch(c -> c.exact));
+        }
+        topTwo("gppd", "good");
+    }
 }

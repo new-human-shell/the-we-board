@@ -4,6 +4,6 @@ cd "$(dirname "$0")"
 build="$(mktemp -d)"
 trap 'rm -rf "$build"' EXIT
 swiftc -parse App/*.swift Keyboard/*.swift Shared/*.swift
-swiftc -warnings-as-errors Shared/DictationDraft.swift Shared/Settings.swift Shared/Typing.swift Shared/KeyboardLayer.swift Shared/SigningGroup.swift Tests/main.swift -o "$build/tests"
-"$build/tests"
-
+swiftc -O -warnings-as-errors Shared/EnglishTyping.swift Shared/DictationDraft.swift Shared/Settings.swift Shared/Typing.swift Shared/KeyboardLayer.swift Shared/SigningGroup.swift Tests/main.swift -o "$build/tests"
+gzip -dc ../app/src/main/assets/typing/en-US.tsv.gzip > "$build/en.tsv"
+"$build/tests" "$build/en.tsv"

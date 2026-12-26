@@ -6,3 +6,5 @@
 -keepclassmembers class app.optagent.** {
     @android.webkit.JavascriptInterface <methods>;
 }
+
+-keep class org.weboard.ime.speech.SpeechDecoder { native <methods>; }

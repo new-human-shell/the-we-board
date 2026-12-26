@@ -3,6 +3,8 @@ package app.optagent;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
+import java.io.File;
+import java.io.IOException;
 import java.util.function.BiConsumer;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -11,21 +13,48 @@ import org.json.JSONObject;
  * ChatAssistant serializes token refresh and account changes on its existing worker. */
 public final class DictationPlan {
     private final Handler ui=new Handler(Looper.getMainLooper());
+    private final Context app;
+    private volatile RecordedSpeech recordingJob;
     private final ChatAssistant chat;
     private final Object selected;
     private volatile PlanProtocol active;
     public DictationPlan(Context context){
-        chat=ChatAssistant.shared(context.getApplicationContext());
+        app = context.getApplicationContext();
+        chat=ChatAssistant.shared(app);
         selected=chat.dictationAccount();
     }
     boolean matches(Object account){return account!=null && selected==account;}
     public static boolean connected(Context context){return ChatAssistant.connected(context);}
 
     public void cancel(){
+        RecordedSpeech local = recordingJob;
+        recordingJob = null;
+        if (local != null) local.cancel();
         PlanProtocol prior=active;
         active=null;
         if(prior!=null)new Thread(prior::cancel,"dictation-cancel").start();
     }
+    public void transcribe(File recording, BiConsumer<String,String> callback) {
+        cancel();
+        RecordedSpeech request = new RecordedSpeech();
+        recordingJob = request;
+        RecordedSpeech.worker.execute(() -> {
+            String words = null;
+            try {
+                if (recordingJob == request) words = request.decode(app, recording);
+            } catch (IOException | LinkageError | RuntimeException unavailable) {
+                // The session keeps the original recording for retry or export.
+            }
+            String result = words;
+            ui.post(() -> {
+                if (recordingJob != request) return;
+                recordingJob = null;
+                if (result == null || result.isEmpty()) callback.accept(null, "No transcript. Your recording is saved.");
+                else callback.accept(result, null);
+            });
+        });
+    }
+
     public void polish(String text,BiConsumer<String,String> callback){
         cancel();
         if(text==null||text.trim().isEmpty()||text.length()>20000){

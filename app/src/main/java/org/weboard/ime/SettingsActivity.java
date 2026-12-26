@@ -60,6 +60,8 @@ public final class SettingsActivity extends Activity {
     private static final int EXPORT_DOCUMENT = 41;
     static final int IMPORT_SETTINGS = 42;
     static final int EXPORT_SETTINGS = 43;
+    private static final int EXPORT_RECORDING = 44;
+    private String pendingRecording;
     private static final int PAGE_SIZE = 80;
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -99,6 +101,7 @@ public final class SettingsActivity extends Activity {
         if (state != null) {
             String section = state.getString("settings_section");
             if (section != null) settingsSection = Section.valueOf(section);
+            pendingRecording = state.getString("export_recording");
             query = state.getString("query", "");
             trialDraft = state.getString("trial_draft", "");
             String uri = state.getString("pending_import");
@@ -154,6 +157,7 @@ public final class SettingsActivity extends Activity {
         if (settingsSection == Section.IMPORT) state.putBundle("keyboard_import", keyboardImport.save());
         state.putString("query", query);
         state.putString("trial_draft", trialDraft);
+        state.putString("export_recording", pendingRecording);
         if (pendingImport != null) state.putString("pending_import", pendingImport.toString());
         super.onSaveInstanceState(state);
     }
@@ -493,11 +497,34 @@ public final class SettingsActivity extends Activity {
         catch (ActivityNotFoundException exception) { showError("File picker unavailable", "Install or enable your device's Documents app to save a text file."); }
     }
 
+    void exportRecording(String key) {
+        pendingRecording = key;
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType("audio/wav")
+                    .putExtra(Intent.EXTRA_TITLE, "dictation.wav"), EXPORT_RECORDING);
+        } catch (ActivityNotFoundException missing) {
+            pendingRecording = null;
+            toast("Enable the Android file picker to export audio.");
+        }
+    }
+
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         if (result != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
-        if (request == IMPORT_SETTINGS) {
+        if (request == EXPORT_RECORDING && pendingRecording != null) {
+            java.io.File file = new DictationDrafts(this).audio(pendingRecording);
+            pendingRecording = null;
+            runTask("Saving audio…", () -> {
+                DictationRecording.repair(file);
+                try (var out = getContentResolver().openOutputStream(uri, "wt")) {
+                    if (out == null) throw new java.io.IOException("Cannot open destination");
+                    java.nio.file.Files.copy(file.toPath(), out);
+                }
+                return true;
+            }, done -> toast("Recording exported"));
+        } else if (request == IMPORT_SETTINGS) {
             runTask("Reading keyboard settings…", () -> {
                 try (var input = getContentResolver().openInputStream(uri)) {
                     return KeyboardProfile.read(input);

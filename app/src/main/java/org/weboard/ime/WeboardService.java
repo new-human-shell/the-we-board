@@ -914,12 +914,14 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         return connection == getCurrentInputConnection() && commitLiteral(connection, words);
     }
 
+    DictationRecording newDictationRecording() { return new DictationRecording(); }
+
     boolean cleanDictation() {
         return preferences != null && preferences.shared().getBoolean(DictationSession.CLEANUP, true);
     }
 
-    void voiceStatus(boolean cleanup, String status, boolean recover, boolean listening) {
-        if (panel != null && !destroyed) panel.setVoiceStatus(cleanup, status, recover, listening);
+    void voiceStatus(String status, boolean recover, boolean listening) {
+        if (panel != null && !destroyed) panel.setVoiceStatus(status, recover, listening);
     }
 
     boolean allowsDictation() {
@@ -1097,6 +1099,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
 
     private void configureFeedback() {
         audio = preferences.sound() ? getSystemService(AudioManager.class) : null;
+        if (haptics != null) haptics.close();
         haptics = new KeyHaptics(this, preferences);
     }
 
@@ -1113,6 +1116,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
 
     @Override public void onDestroy() {
         destroyed = true;
+        if (haptics != null) haptics.close();
         dictation.close();
         mediaPicker.close();
         sessionId++;

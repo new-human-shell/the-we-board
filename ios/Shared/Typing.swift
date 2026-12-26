@@ -82,19 +82,22 @@ enum Typing {
         }
     }
 
-    static func suggestions(word: String, known: Bool, guesses: [String], completions: [String], shortcuts: [String]) -> Suggestions {
-        let close = replacement(for: word, guesses: guesses).map { [$0] } ?? []
+    static func suggestions(word: String, known: Bool, guesses: [String], completions: [String], shortcuts: [String],
+                            leadingGuesses: Int = 0, allowAutomatic: Bool = true, preferCompletions: Bool = false) -> Suggestions {
+        let close = (allowAutomatic || word == "i") ? replacement(for: word, guesses: guesses).map { [$0] } ?? [] : []
         var standard = [String]()
         var seen = Set<String>()
         // Keep a likely correction and an actual completion reachable together.
-        for item in close + completions + guesses where !item.isEmpty {
+        let leading = guesses.prefix(preferCompletions ? 0 : (completions.isEmpty ? leadingGuesses : min(leadingGuesses, 1)))
+        for item in close + leading + completions + guesses where !item.isEmpty {
             let display = matchCase(item, to: word)
             if display != word && seen.insert(display.lowercased()).inserted { standard.append(display) }
         }
         if known && close.isEmpty && (word.count > 1 || ["a", "i"].contains(word.lowercased())) {
             standard.removeAll { $0.lowercased() == word.lowercased() }
             // A short word like "he" often starts a longer one.
-            standard.insert(word, at: word.count <= 2 ? min(1, standard.count) : 0)
+            let slot = preferCompletions ? 2 : (word.count <= 2 ? 1 : 0)
+            standard.insert(word, at: min(slot, standard.count))
         }
         // Preserve case-sensitive custom outputs. They can intentionally differ
         // only in case or expand into phrases and other writing systems.

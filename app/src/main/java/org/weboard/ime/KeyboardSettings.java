@@ -1,6 +1,5 @@
 package org.weboard.ime;
 
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -48,14 +47,14 @@ final class KeyboardSettings {
         }
     }
 
-    private final Activity activity;
+    private final SettingsActivity activity;
     private final SettingsViews views;
     private final ImePreferences preferences;
     private final Consumer<Section> open;
     private final Runnable refresh;
     private final Runnable clearUsage;
 
-    KeyboardSettings(Activity activity, SettingsViews views, ImePreferences preferences,
+    KeyboardSettings(SettingsActivity activity, SettingsViews views, ImePreferences preferences,
                      Consumer<Section> open, Runnable refresh, Runnable clearUsage) {
         this.activity = activity;
         this.views = views;
@@ -85,6 +84,36 @@ final class KeyboardSettings {
         indexGroup(content, link(PRIVACY, Kind.PRIVACY),
                 views.preferenceRow("Share We Board", null, Kind.SHARE, this::share),
                 link(ABOUT, Kind.ABOUT), link(HELP, Kind.HELP));
+    }
+
+    private void showSavedRecordings(LinearLayout content) {
+        DictationDrafts drafts = new DictationDrafts(activity);
+        for (String key : drafts.recordings()) {
+            java.io.File file = drafts.audio(key);
+            String date = java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(file.lastModified()));
+            long seconds = (file.length() - DictationRecording.HEADER) / (2 * DictationRecording.RATE);
+            String label = DictationDrafts.inserted(key) ? "Most recent dictation" : "Saved recording";
+            views.group(content, views.preferenceRow(label + " · " + date, seconds + " seconds · Export or delete",
+                    null, () -> {
+                        String words = drafts.words(key);
+                        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle(label)
+                            .setMessage(words == null || words.isEmpty() ? date : words)
+                            .setPositiveButton("Export WAV", (d, w) -> activity.exportRecording(key))
+                            .setNegativeButton("Close", null)
+                            .setNeutralButton("Delete…", (d, w) -> confirmDeleteRecording(drafts, key))
+                            .show();
+                        TextView message = dialog.findViewById(android.R.id.message);
+                        if (message != null) message.setTextIsSelectable(true);
+                    }));
+        }
+    }
+
+    private void confirmDeleteRecording(DictationDrafts drafts, String key) {
+        new AlertDialog.Builder(activity).setMessage("Delete this saved dictation?")
+                .setNegativeButton("Cancel", null).setPositiveButton("Delete", (dialog, which) -> {
+                    drafts.remove(key);
+                    refresh.run();
+                }).show();
     }
 
     private void indexGroup(LinearLayout content, View... rows) {
@@ -126,9 +155,10 @@ final class KeyboardSettings {
                                 : "No account connected. Dictation uses the original words until you connect.",
                         DictationSession.CLEANUP, true);
                 views.group(content, voice, cleanup, hide);
-                views.addParagraph(content, "Tap the mic and speak. Android handles speech and may use the internet. "
-                        + "A GPT badge means only the transcript goes to ChatGPT for cleanup before insertion. "
-                        + "Pause to finish, or tap the stop button. If the field closes, return and tap Insert saved dictation. We Board never sends the message.");
+                views.addParagraph(content, "With a connected account, tap the mic to record. Pause as long as you like. "
+                        + "Tap stop to transcribe the recording on this device and send the words to ChatGPT for editing. "
+                        + "If interrupted, return to the field to retry. Your latest completed recording and its original words are available here for up to seven days. With cleanup off, Android handles voice typing.");
+                showSavedRecordings(content);
             }
             case EMOJI -> views.group(content, emojiKey(), emojiSize());
             case CLIPBOARD -> showClipboard(content);
@@ -138,7 +168,7 @@ final class KeyboardSettings {
             case RANKING -> showRanking(content);
             case PRIVACY -> {
                 views.group(content, toggle("Incognito", "Ignore and pause candidate-choice history", "incognito", false));
-                views.addParagraph(content, "Your keyboard, dictionary and candidate choices work locally. ChatGPT receives requests you send in Connect agent. Android handles speech. When cleanup is on and an account is connected, ChatGPT also receives the transcript. Change this in Voice typing.");
+                views.addParagraph(content, "Your keyboard, dictionary and candidate choices work locally. ChatGPT receives requests you send in Connect agent. Connected dictation records audio privately and transcribes it on this device. ChatGPT receives only the recognized words. With cleanup off, your Android speech service handles dictation. Change this in Voice typing.");
             }
             case ABOUT -> showAbout(content);
             case HELP -> {
@@ -186,14 +216,16 @@ final class KeyboardSettings {
         View sound = toggle("Sound", "Play when tapping keys", "sound", false);
         View volume = slider("Volume", "key_volume", -1, 100, -1, "%");
         View vibration = toggle("Keyboard vibration", null, ImePreferences.HAPTICS, true);
-        View strength = KeyHaptics.systemControlled(activity)
+        boolean managedVibration = KeyHaptics.systemControlled(activity);
+        View strength = managedVibration
                 ? views.preferenceRow("Vibration strength on keypress", "Android keyboard settings", null,
                         () -> activity.startActivity(KeyHaptics.systemSettings()))
                 : slider("Vibration strength on keypress", ImePreferences.HAPTIC_INTENSITY,
                         -1, 100, ImePreferences.DEFAULT_HAPTIC_INTENSITY,
-                        KeyHaptics.supportsClick(activity.getSystemService(android.os.Vibrator.class)) ? "%" : " ms");
+                        " ms");
         dependsOn(volume, sound, true);
-        dependsOn(strength, vibration, true);
+        if (managedVibration) vibration.setVisibility(View.GONE);
+        else dependsOn(strength, vibration, true);
         views.group(content, sound, volume, vibration, strength,
                 toggle("Key pop-up", "Show indicator to see which key you're pressing", ImePreferences.KEY_PREVIEW, true),
                 slider("Touch & hold duration", ImePreferences.LONG_PRESS_DELAY, ImePreferences.MIN_LONG_PRESS_DELAY,

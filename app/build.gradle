@@ -7,8 +7,8 @@ android {
         applicationId 'org.weboard.ime'
         minSdk 26
         targetSdk 35
-        versionCode 120
-        versionName '1.12.1'
+        versionCode 121
+        versionName '1.13.0'
         testInstrumentationRunner 'org.weboard.ime.TouchBenchmark'
     }
     compileOptions {
@@ -45,3 +45,23 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.robolectric:robolectric:4.14.1'
 }
+
+// Ship speech inference and the model in the install, including on the first offline dictation.
+def speechAssets = layout.buildDirectory.dir('generated/speechAssets')
+def speechModel = speechAssets.map { it.file('ggml-tiny-q5_1.bin') }
+def prepareSpeechModel = tasks.register('prepareSpeechModel', Exec) {
+    inputs.file(rootProject.file('scripts/speech-model.py'))
+    outputs.file(speechModel)
+    commandLine 'python3', rootProject.file('scripts/speech-model.py'), speechModel.get().asFile
+}
+android {
+    ndkVersion '28.2.13676358'
+    externalNativeBuild {
+        cmake {
+            path file('src/main/cpp/CMakeLists.txt')
+            version '3.22.1'
+        }
+    }
+    sourceSets.main.assets.srcDir(speechAssets)
+}
+tasks.named('preBuild').configure { dependsOn prepareSpeechModel }

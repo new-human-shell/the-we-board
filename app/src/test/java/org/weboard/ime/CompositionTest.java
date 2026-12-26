@@ -198,7 +198,7 @@ public class CompositionTest {
         preferences.shared().edit().putBoolean(ImePreferences.HAPTICS, true).apply();
         Settings.System.putInt(ime.getContentResolver(), Settings.System.HAPTIC_FEEDBACK_ENABLED, 0);
         type("e");
-        assertFalse(motor.isVibrating());
+        assertEquals(100, motor.getMilliseconds()); // Explicit duration is delivered to the OS.
     }
 
     @Test public void candidateReplacesReadingAndInsertsWholeSequence() throws Exception {

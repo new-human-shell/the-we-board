@@ -18,6 +18,8 @@ import android.widget.Toast;
 
 import app.optagent.DictationPlan;
 
+import java.io.File;
+import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Objects;
@@ -26,7 +28,7 @@ import java.util.UUID;
 /** Lives on the IME main thread. Only the recognition result can go to cleanup. */
 final class DictationSession {
     static final String CLEANUP = "dictation_chatgpt";
-    enum Step { IDLE, PERMISSION, EXTERNAL, HELP, RETURNING, LISTENING, FINISHING, CLEANING, INSERTING }
+    enum Step { IDLE, PERMISSION, EXTERNAL, HELP, RETURNING, LISTENING, RECORDING, FINISHING, TRANSCRIBING, CLEANING, INSERTING }
     private static WeakReference<DictationSession> active = new WeakReference<>(null);
     private final WeboardService ime;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -38,6 +40,7 @@ final class DictationSession {
     private DictationPlan cleanup;
     private SpeechRecognizer recognizer;
     private long deadline;
+    private DictationRecording recording;
 
     DictationSession(WeboardService ime) { this.ime = ime; }
 
@@ -119,22 +122,30 @@ final class DictationSession {
     }
 
     private void render() {
-        boolean recover = step == Step.IDLE && pending() != null;
+        String saved = step == Step.IDLE ? pending() : null;
+        boolean recover = saved != null;
         String status = switch (step) {
             case LISTENING -> original == null ? "Listening…" : original;
+            case RECORDING -> "Recording · Tap stop to finish";
+            case TRANSCRIBING -> "Transcribing…";
             case FINISHING -> "Finishing dictation…";
-            case CLEANING -> "Editing with ChatGPT…";
-            default -> recover ? "Insert saved dictation" : null;
+            case CLEANING -> "Finishing dictation…";
+            default -> !recover ? null : drafts().words(saved).isEmpty()
+                    ? "Retry saved recording" : "Insert saved dictation";
         };
         // Hide previews immediately if a different editor takes focus.
         if (step != Step.IDLE && (!exact() || detached)) {
             status = step == Step.FINISHING && allowed(ime.getCurrentInputEditorInfo())
                     ? "Finishing dictation…" : null;
         }
-        ime.voiceStatus(ime.allowsDictation() && enabled(), status, recover, step == Step.LISTENING);
+        ime.voiceStatus(status, recover, step == Step.LISTENING || step == Step.RECORDING);
     }
 
     void open() {
+        if (step == Step.RECORDING) {
+            finishRecording();
+            return;
+        }
         if (step == Step.LISTENING) {
             finishListening(true);
             return;
@@ -149,7 +160,7 @@ final class DictationSession {
         draftKey = drafts().create(editor, target.uid);
         cleanup = enabled() ? new DictationPlan(ime) : null;
         try {
-            if (!SpeechRecognizer.isRecognitionAvailable(ime)) {
+            if (cleanup == null && !SpeechRecognizer.isRecognitionAvailable(ime)) {
                 activity(Step.EXTERNAL);
             } else if (ime.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 activity(Step.PERMISSION);
@@ -223,6 +234,10 @@ final class DictationSession {
 
     private void listen() {
         if (!exact()) { close(); return; }
+        if (cleanup != null) {
+            record();
+            return;
+        }
         step = Step.LISTENING;
         expire(15 * 60_000);
         render();
@@ -276,6 +291,62 @@ final class DictationSession {
             activity(Step.HELP);
         } catch (RuntimeException unavailable) {
             activity(Step.EXTERNAL);
+        }
+    }
+
+    private void record() {
+        // No recognition session owns the mic. Pauses, provider endpoints and
+        // backend latency cannot stop this stream. Only Stop or leaving the
+        // editor closes it, and the private audio survives an interrupted IME.
+        main.removeCallbacksAndMessages(null);
+        DictationRecording source = ime.newDictationRecording();
+        recording = source;
+        step = Step.RECORDING;
+        try {
+            File file = drafts().beginAudio(draftKey);
+            source.start(file, main, success -> {
+                if (recording != source) return;
+                recording = null;
+                if (file.length() <= DictationRecording.HEADER) {
+                    drafts().remove(draftKey);
+                    close();
+                    notifyUser("No audio recorded. Check microphone access and try again.");
+                } else if (detached || !exact() || !success || !ime.cleanDictation()) {
+                    close();
+                    if (!success) notifyUser("Recording stopped. Your audio is saved.");
+                } else transcribe(file);
+            });
+            render();
+        } catch (IOException | RuntimeException unavailable) {
+            if (drafts().audio(draftKey).length() <= DictationRecording.HEADER) drafts().remove(draftKey);
+            close();
+            notifyUser("Couldn’t start recording. Check microphone access and available storage.");
+        }
+    }
+
+    private void finishRecording() {
+        if (step != Step.RECORDING || recording == null) return;
+        step = Step.FINISHING;
+        recording.stop();
+        render();
+    }
+
+    private void transcribe(File file) {
+        step = Step.TRANSCRIBING;
+        DictationPlan request = cleanup;
+        render();
+        try {
+            DictationRecording.repair(file);
+            request.transcribe(file, (text, error) -> {
+                if (step != Step.TRANSCRIBING || cleanup != request) return;
+                if (text == null || text.trim().isEmpty() || error != null) {
+                    close();
+                    notifyUser("Transcription failed. Retry the saved recording or export it in Voice typing settings.");
+                } else recognized(text.trim());
+            });
+        } catch (IOException | RuntimeException unavailable) {
+            close();
+            notifyUser("Recording saved. Retry here or export it in Voice typing settings.");
         }
     }
 
@@ -345,7 +416,7 @@ final class DictationSession {
         boolean inserted = false;
         try { inserted = ime.commitDictation(connection, words); }
         catch (RuntimeException ignored) {}
-        if (inserted) drafts().remove(key);
+        if (inserted) drafts().finish(key);
         close();
         if (!inserted) notifyUser("Your words are saved. Tap Insert saved dictation to retry.");
     }
@@ -359,27 +430,40 @@ final class DictationSession {
         target = new Target(ime.getCurrentInputEditorInfo(), ime.getCurrentInputBinding(),
                 ime.getCurrentInputConnection());
         draftKey = key;
-        insert(words);
+        if (!words.isEmpty()) {
+            insert(words);
+        } else if (enabled()) {
+            cleanup = new DictationPlan(ime);
+            active = new WeakReference<>(this);
+            transcribe(drafts().audio(key));
+        } else {
+            close();
+            notifyUser("Enable connected voice typing to retry, or export the audio in Voice typing settings.");
+        }
     }
 
     void onEditor(EditorInfo editor) {
-        if ((step == Step.LISTENING || step == Step.FINISHING || step == Step.CLEANING) && !exact()) {
+        if ((step == Step.LISTENING || step == Step.RECORDING || step == Step.FINISHING
+                || step == Step.TRANSCRIBING || step == Step.CLEANING) && !exact()) {
             onLeavingEditor();
         } else if (step == Step.RETURNING) main.post(this::resume);
         render();
     }
 
     void onLeavingEditor() {
-        if (step == Step.LISTENING || step == Step.FINISHING) {
+        if (recording != null) {
+            detached = true;
+            finishRecording();
+        } else if (step == Step.LISTENING || step == Step.FINISHING) {
             detached = true;
             // Give the provider time to finalize the last syllables even though
             // the connection is gone; any result stays a recoverable draft.
             finishListening(true);
-        } else if (step == Step.CLEANING) close();
+        } else if (step == Step.TRANSCRIBING || step == Step.CLEANING) close();
     }
 
     void preferencesChanged() {
-        if (!ime.allowsDictation()) close();
+        if (!ime.allowsDictation() || ((recording != null || step == Step.TRANSCRIBING) && !ime.cleanDictation())) close();
         else if (step == Step.CLEANING && !ime.cleanDictation()) insert(original);
         else render();
     }
@@ -404,6 +488,11 @@ final class DictationSession {
     }
 
     private void release() {
+        if (recording != null) {
+            DictationRecording previous = recording;
+            recording = null;
+            previous.stop();
+        }
         main.removeCallbacksAndMessages(null);
         stopRecognizer();
         DictationPlan request = cleanup;

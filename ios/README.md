@@ -50,6 +50,8 @@ Open Connect agent in the container app to add tools, custom key rows and keyboa
 
 ## GPT dictation
 
-Tap **Dictate with GPT** in the We Board app, speak and pause. A second tap finishes immediately. Grant microphone and speech permissions when prompted. The app saves the recording locally while Apple Speech transcribes it and sends the recognized words to your connected ChatGPT account for cleanup. Return to your text field and tap **Insert dictation** on the We Board keyboard. The original is available if cleanup fails. Saved dictations can be shared or deleted. You can retry or export a recording after an interruption.
+Tap the microphone in the We Board app and speak. Recording continues through pauses until you tap Stop. The app keeps the complete original recording locally, transcribes it in short sections with Apple Speech, then sends the recognized words to your connected ChatGPT account for cleanup. Return to your text field and tap **Insert dictation** on the We Board keyboard.
+
+If a call interrupts recording or the app goes into the background, the audio is saved for an explicit retry. **Saved dictation** lets you export the original audio or transcribe it again, including after text has been inserted. Deleting the draft also deletes its recording.
 
 iOS reserves microphone capture for the containing app. The custom keyboard reads the latest saved text from its App Group, works without Full Access, and leaves the native iOS dictation button available on supported devices.

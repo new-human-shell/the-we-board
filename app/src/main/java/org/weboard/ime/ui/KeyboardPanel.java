@@ -100,9 +100,9 @@ public final class KeyboardPanel extends LinearLayout {
     private int toolPage;
     private String toolPanel = "";
     private KeyboardIcon microphone;
-    private TextView privateLabel, speechLabel, gptBadge;
+    private TextView privateLabel, speechLabel;
     private String speechStatus;
-    private boolean gptEnabled, recoverSpeech, listening;
+    private boolean recoverSpeech, listening;
     private boolean dictionary;
     private LinearLayout top;
     private TextView spaceKey;
@@ -293,8 +293,7 @@ public final class KeyboardPanel extends LinearLayout {
         if (spaceKey != null) spaceKey.setText(spaceLabel());
     }
 
-    public void setVoiceStatus(boolean cleanup, String status, boolean recover, boolean listening) {
-        gptEnabled = cleanup;
+    public void setVoiceStatus(String status, boolean recover, boolean listening) {
         speechStatus = status;
         recoverSpeech = recover;
         this.listening = listening;
@@ -380,12 +379,6 @@ public final class KeyboardPanel extends LinearLayout {
         microphone = icon(Kind.MIC, "Voice typing", () -> listener.onTool("voice"));
         microphone.setInk(accentForeground);
         microphone.setBackground(new InsetDrawable(background(accentColor, 24), dp(4), dp(4), dp(4), dp(4)));
-        gptBadge = stripLabel(11);
-        gptBadge.setText("GPT");
-        gptBadge.setTextColor(foregroundColor);
-        gptBadge.setPadding(0, 0, 0, 0);
-        gptBadge.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
-        topBar.addView(gptBadge, new LayoutParams(dp(27), LayoutParams.MATCH_PARENT));
         topBar.addView(microphone, new LayoutParams(dp(48), LayoutParams.MATCH_PARENT));
         privateLabel = stripLabel(14);
         privateLabel.setText(R.string.private_field);
@@ -478,8 +471,7 @@ public final class KeyboardPanel extends LinearLayout {
         microphone.setAlpha(busy ? .55f : 1f);
         microphone.setExpanded(finish);
         microphone.setContentDescription(finish ? "Finish dictation" : busy ? speechStatus
-                : gptEnabled ? "Voice typing with ChatGPT" : "Voice typing");
-        gptBadge.setVisibility(showMic && gptEnabled && !activeSpeech ? VISIBLE : GONE);
+                : "Voice typing");
         speechLabel.setVisibility(activeSpeech ? VISIBLE : GONE);
         speechLabel.setEllipsize(finish ? TextUtils.TruncateAt.START : TextUtils.TruncateAt.END);
         speechLabel.setText(activeSpeech ? speechStatus : "");

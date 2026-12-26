@@ -42,3 +42,5 @@ Unihan data. The Unicode data license ships inside the APK.
 the local book and values checked against ePSD2, the Oracc Sign List, and
 the Digital Corpus of Cuneiform Lexical Texts. Source links are in the file.
 [Oracc reuse and attribution](https://oracc.museum.upenn.edu/doc/help/visitingoracc/reusingoracc/index.html)
+
+On-device dictation uses the MIT-licensed whisper.cpp 1.8.2 and OpenAI's multilingual Whisper tiny model, quantized to Q5_1. Both licenses are included in the APK under assets/licenses. The build pins and checks the source archive and model.

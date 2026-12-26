@@ -7,6 +7,11 @@ import android.Manifest;
 import android.content.Context;
 import android.os.Binder;
 import android.os.Bundle;
+import android.os.Handler;
+import java.io.File;
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.util.function.Consumer;
 import android.os.Looper;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
@@ -50,9 +55,16 @@ public class DictationSessionTest {
     @Implements(value = DictationPlan.class, isInAndroidSdk = false)
     public static class Cleanup {
         static String received;
+        static File input;
+        static BiConsumer<String, String> transcript;
+        static boolean connected = true;
         static BiConsumer<String, String> callback;
         @Implementation protected void __constructor__(Context context) {}
-        @Implementation protected static boolean connected(Context context) { return true; }
+        @Implementation protected static boolean connected(Context context) { return connected; }
+        @Implementation protected void transcribe(File audio, BiConsumer<String, String> completion) {
+            input = audio;
+            transcript = completion;
+        }
         @Implementation protected void polish(String text, BiConsumer<String, String> completion) {
             received = text;
             callback = completion;
@@ -60,17 +72,43 @@ public class DictationSessionTest {
         @Implementation protected void cancel() {}
     }
 
+    static class Microphone extends DictationRecording {
+        File file;
+        Consumer<Boolean> stopped;
+        int stops;
+        @Override void start(File f, Handler main, Consumer<Boolean> done) throws IOException {
+            file = f;
+            stopped = done;
+            try (RandomAccessFile out = new RandomAccessFile(file, "rw")) { out.setLength(HEADER); }
+        }
+        void speak(int value) throws IOException {
+            assertEquals(0, stops);
+            try (RandomAccessFile out = new RandomAccessFile(file, "rw")) {
+                out.seek(out.length());
+                out.writeShort(value);
+            }
+        }
+        @Override synchronized void stop() {
+            if (stops++ == 0) stopped.accept(true);
+        }
+    }
+
     public static class TestIme extends WeboardService {
         BaseInputConnection connection;
         EditorInfo info;
         InputBinding binding;
         boolean recovery;
+        Microphone mic;
+        @Override DictationRecording newDictationRecording() {
+            mic = new Microphone();
+            return mic;
+        }
         @Override public InputConnection getCurrentInputConnection() { return connection; }
         @Override public EditorInfo getCurrentInputEditorInfo() { return info; }
         @Override public InputBinding getCurrentInputBinding() { return binding; }
         @Override public boolean isInputViewShown() { return true; }
-        @Override void voiceStatus(boolean cleanup, String status, boolean recover, boolean listening) {
-            super.voiceStatus(cleanup, status, recover, listening);
+        @Override void voiceStatus(String status, boolean recover, boolean listening) {
+            super.voiceStatus(status, recover, listening);
             recovery = recover;
         }
         void field(String name) {
@@ -88,6 +126,9 @@ public class DictationSessionTest {
     private ServiceController<TestIme> service;
     private TestIme ime;
     @Before public void setUp() {
+        Cleanup.connected = true;
+        Cleanup.input = null;
+        Cleanup.transcript = null;
         Cleanup.received = null;
         Cleanup.callback = null;
         shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(Manifest.permission.RECORD_AUDIO);
@@ -118,30 +159,44 @@ public class DictationSessionTest {
         return bundle;
     }
 
-    @Test public void speechEndAutomaticallyInsertsGptResultExactlyOnce() {
-        ShadowSpeechRecognizer provider = tapMic();
-        provider.triggerOnPartialResults(words("send the"));
-        provider.triggerOnEndOfSpeech();
-        provider.triggerOnResults(words("send the notes"));
-        assertEquals("send the notes", Cleanup.received);
-        assertEquals("", ime.text());
-        Cleanup.callback.accept("Send the notes.", null);
+    @Test public void aSingleTakeRetainsSpeechAcrossPausesUntilExplicitStop() throws Exception {
+        ime.onTool("voice");
+        ime.mic.speak(0x1111);
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(4));
+        ime.mic.speak(0x2222);
+        assertEquals(0, ime.mic.stops);
+        assertNull(Cleanup.input);
+        ime.onTool("voice");
+        ime.onTool("voice");
+        assertEquals(1, ime.mic.stops);
+        byte[] wave = java.nio.file.Files.readAllBytes(Cleanup.input.toPath());
+        assertEquals(48, wave.length);
+        assertArrayEquals(new byte[]{17, 17, 34, 34}, java.util.Arrays.copyOfRange(wave, 44, 48));
+        Cleanup.transcript.accept("first thought another thought", null);
+        assertEquals("first thought another thought", Cleanup.received);
+        Cleanup.callback.accept("First thought. Another thought.", null);
         Cleanup.callback.accept("Duplicate.", null);
-        assertEquals("Send the notes.", ime.text());
+        assertEquals("First thought. Another thought.", ime.text());
+        assertTrue(Cleanup.input.exists());
+        assertFalse(ime.recovery);
+        DictationDrafts drafts = new DictationDrafts(ime);
+        String saved = drafts.recordings().get(0);
+        assertEquals("first thought another thought", drafts.words(saved));
     }
 
-    @Test public void statusStripIsPassiveAndMicFinishesTheRecording() {
+    @Test public void ordinaryMicHasNoGptBadgeAndStatusIsPassive() throws Exception {
         View keyboard = ime.onCreateInputView();
-        View mic = visibleText(keyboard, "Voice typing with ChatGPT", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+        ArrayList<View> badges = new ArrayList<>();
+        keyboard.findViewsWithText(badges, "GPT", View.FIND_VIEWS_WITH_TEXT);
+        assertTrue(badges.isEmpty());
+        View mic = visibleText(keyboard, "Voice typing", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
         assertTrue(mic.performClick());
-        shadowOf(Looper.getMainLooper()).idle();
-        ShadowSpeechRecognizer source = shadowOf(ShadowSpeechRecognizer.getLatestSpeechRecognizer());
-        source.triggerOnPartialResults(words("keep talking"));
-        View preview = visibleText(keyboard, "keep talking", View.FIND_VIEWS_WITH_TEXT);
+        ime.mic.speak(12);
+        View preview = visibleText(keyboard, "Recording", View.FIND_VIEWS_WITH_TEXT);
         assertFalse(preview.isClickable());
         assertEquals("Finish dictation", mic.getContentDescription());
         assertTrue(mic.performClick());
-        source.triggerOnResults(words("keep talking"));
+        Cleanup.transcript.accept("keep talking", null);
         Cleanup.callback.accept("Keep talking.", null);
         assertEquals("Keep talking.", ime.text());
     }
@@ -153,26 +208,68 @@ public class DictationSessionTest {
         return views.get(0);
     }
 
-    @Test public void consecutiveDictationsRespectExistingWordBoundaries() {
-        tapMic().triggerOnResults(words("hello"));
-        Cleanup.callback.accept("Hello.", null);
-        tapMic().triggerOnResults(words("another thought"));
-        Cleanup.callback.accept("Another thought.", null);
-        assertEquals("Hello. Another thought.", ime.text());
+    private void recordedAndStopped() throws Exception {
+        ime.onTool("voice");
+        ime.mic.speak(123);
+        ime.onTool("voice");
     }
 
-    @Test public void tappingAgainFinishesAndCleanupFailureInsertsOriginal() {
-        ShadowSpeechRecognizer provider = tapMic();
-        provider.triggerOnPartialResults(words("remember the"));
-        ime.onTool("voice");
-        ime.onTool("voice");
-        provider.triggerOnResults(words("remember the pink bag"));
-        assertEquals("remember the pink bag", Cleanup.received);
+    @Test public void consecutiveTakesKeepWordBoundaries() throws Exception {
+        recordedAndStopped();
+        File first = Cleanup.input;
+        Cleanup.transcript.accept("hello", null);
+        Cleanup.callback.accept("Hello.", null);
+        recordedAndStopped();
+        Cleanup.transcript.accept("another thought", null);
+        Cleanup.callback.accept("Another thought.", null);
+        assertEquals("Hello. Another thought.", ime.text());
+        assertFalse(first.exists());
+        assertTrue(Cleanup.input.exists());
+    }
+
+    @Test public void cleanupFailureInsertsOriginalTranscript() throws Exception {
+        recordedAndStopped();
+        Cleanup.transcript.accept("keep the pink bag", null);
         Cleanup.callback.accept(null, "Offline");
-        assertEquals("remember the pink bag", ime.text());
+        assertEquals("keep the pink bag", ime.text());
+    }
+
+    @Test public void transcriptionFailureCanRetrySameAudioAfterKeyboardRestart() throws Exception {
+        recordedAndStopped();
+        File file = Cleanup.input;
+        Cleanup.transcript.accept(null, "Model unavailable");
+        assertTrue(file.exists());
+        assertTrue(ime.recovery);
+        service.destroy();
+        createKeyboard();
+        ime.onTool("recover_voice");
+        assertEquals(file, Cleanup.input);
+        Cleanup.transcript.accept("recovered", null);
+        Cleanup.callback.accept("Recovered.", null);
+        assertEquals("Recovered.", ime.text());
+        assertTrue(file.exists());
+        assertFalse(ime.recovery);
+    }
+
+    @Test public void closingKeyboardStopsCaptureAndRequiresExplicitRecovery() throws Exception {
+        ime.onTool("voice");
+        ime.mic.speak(123);
+        ime.onFinishInput();
+        assertNull(Cleanup.input);
+        assertEquals(1, ime.mic.stops);
+        service.destroy();
+        createKeyboard();
+        ime.field("other");
+        ime.onTool("recover_voice");
+        assertNull(Cleanup.input);
+        ime.field("message");
+        assertTrue(ime.recovery);
+        ime.onTool("recover_voice");
+        assertNotNull(Cleanup.input);
     }
 
     @Test public void providerFailureRetainsLatestNonemptyPartial() {
+        Cleanup.connected = false;
         ShadowSpeechRecognizer provider = tapMic();
         provider.triggerOnPartialResults(words("one"));
         provider.triggerOnPartialResults(words("one two"));
@@ -183,6 +280,7 @@ public class DictationSessionTest {
     }
 
     @Test public void keyboardRestartOffersSavedWordsOnlyInOriginalField() {
+        Cleanup.connected = false;
         ShadowSpeechRecognizer provider = tapMic();
         provider.triggerOnPartialResults(words("words already heard"));
         ime.onFinishInput();
@@ -200,9 +298,9 @@ public class DictationSessionTest {
         assertEquals("words already heard", ime.text());
     }
 
-    @Test public void lateGptReplyCannotTypeInAnotherConversation() {
-        ShadowSpeechRecognizer provider = tapMic();
-        provider.triggerOnResults(words("keep this here"));
+    @Test public void lateGptReplyCannotTypeInAnotherConversation() throws Exception {
+        recordedAndStopped();
+        Cleanup.transcript.accept("keep this here", null);
         BiConsumer<String,String> reply = Cleanup.callback;
         assertNotNull(reply);
         ime.onFinishInput();
@@ -213,8 +311,9 @@ public class DictationSessionTest {
         assertEquals("keep this here", ime.text());
     }
 
-    @Test public void gptTimeoutAutomaticallyInsertsOriginal() {
-        tapMic().triggerOnResults(words("keep every word"));
+    @Test public void gptTimeoutAutomaticallyInsertsOriginal() throws Exception {
+        recordedAndStopped();
+        Cleanup.transcript.accept("keep every word", null);
         assertNotNull(Cleanup.callback);
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(2));
         assertEquals("keep every word", ime.text());

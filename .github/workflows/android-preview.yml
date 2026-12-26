@@ -17,7 +17,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
         with:
@@ -29,7 +29,7 @@ jobs:
           cache: gradle
       - name: Install Android SDK components
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
           echo "PREVIEW_CODE=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_ENV"
       - name: Test the dictionary, keyboard and Android settings
         if: github.event_name == 'workflow_dispatch' && inputs.full_tests
@@ -44,11 +44,21 @@ jobs:
             --tests 'org.weboard.ime.KeyboardRenderingTest.agentShortcutsAndSettings'
       - name: Verify microphone completion and draft recovery
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[dictation-test]')
-        run: ./gradlew :app:testDebugUnitTest --tests org.weboard.ime.DictationSessionTest
+        run: >
+          ./gradlew :app:testDebugUnitTest
+          --tests org.weboard.ime.DictationSessionTest
+          --tests org.weboard.ime.DictationRecordingTest
+          --tests org.weboard.ime.KeyHapticsTest
+          --tests org.weboard.ime.CompositionTest.hapticIntensityChangesKeyPulsesAndHonorsOffSettings
+          --tests org.weboard.ime.data.TypingQualityTest
       - name: Build and check the unsigned preview
         run: |
           ./gradlew -PpreviewCode="$PREVIEW_CODE" :app:assembleRelease
           cp app/build/outputs/apk/release/app-release-unsigned.apk preview.apk
+          unzip -p preview.apk assets/ggml-tiny-q5_1.bin | sha256sum | grep -F '818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7'
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            unzip -Z1 preview.apk | grep -Fx "lib/$abi/libweboard_speech.so" >/dev/null
+          done
           tools="$ANDROID_HOME/build-tools/35.0.0"
           "$tools/aapt2" dump badging preview.apk > badging.txt
           grep -F "package: name='org.weboard.ime.preview' versionCode='$PREVIEW_CODE'" badging.txt

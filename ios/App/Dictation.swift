@@ -3,7 +3,7 @@ import Speech
 import SwiftUI
 
 @MainActor
-final class Dictation: ObservableObject {
+final class Dictation: NSObject, ObservableObject, AVAudioRecorderDelegate {
     enum Phase { case ready, permission, listening, recognizing, polishing }
     @Published private(set) var phase = Phase.ready
     @Published private(set) var drafts: [DictationDraft] = []
@@ -11,11 +11,18 @@ final class Dictation: ObservableObject {
     @Published private(set) var message = ""
     @Published private(set) var preview = ""
     private var recorder: AVAudioRecorder?
-    private var meter: Timer?
+    @Published private(set) var recordings: [URL] = []
+    private var input: AVAudioFile?
+    private var window = DictationWindow()
+    private var windowStart: AVAudioFramePosition = 0
+    private var batch: UUID?
+    private var accumulated = ""
+    private var interim = ""
+    private var interimEnd: Double = 0
+    private var incomplete = false
     private var recognizer: SFSpeechRecognizer?
     private var recognition: SFSpeechRecognitionTask?
     private var processing: UUID?
-    private var endpoint = DictationEndpoint()
     private var recognitionTimeout: DispatchWorkItem?
     private var background: UIBackgroundTaskIdentifier = .invalid
     private var editing: Task<Void, Never>?
@@ -26,6 +33,8 @@ final class Dictation: ObservableObject {
             guard let self else { return }
             self.recognitionTimeout?.cancel()
             self.processing = nil
+            self.batch = nil
+            self.input = nil
             self.recognition?.cancel()
             self.recognition = nil
             self.recognizer = nil
@@ -57,9 +66,13 @@ final class Dictation: ObservableObject {
     func reload() {
         guard phase == .ready else { return }
         do {
+            recordings = try FileManager.default.contentsOfDirectory(at: directory(),
+                includingPropertiesForKeys: [.creationDateKey]).filter { $0.pathExtension == "caf" }.sorted {
+                let a = try? $0.resourceValues(forKeys: [.creationDateKey]).creationDate
+                let b = try? $1.resourceValues(forKeys: [.creationDateKey]).creationDate
+                return (a ?? .distantPast) > (b ?? .distantPast)
+            }
             drafts = try AppGroup.dictations()
-            pending = try FileManager.default.contentsOfDirectory(at: directory(), includingPropertiesForKeys: nil)
-                .first { $0.pathExtension == "caf" }
         } catch { message = error.localizedDescription }
     }
 
@@ -67,7 +80,6 @@ final class Dictation: ObservableObject {
         if phase == .listening { finish(); return }
         guard phase == .ready else { return }
         message = ""
-        if pending != nil { requestRecognition(); return }
         phase = .permission
         Task {
             let allowed = await withCheckedContinuation { reply in
@@ -86,11 +98,6 @@ final class Dictation: ObservableObject {
 
     private func record() throws {
         let dir = try directory()
-        // Recover an interrupted capture before opening any new file.
-        if let old = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
-            .first(where: { $0.pathExtension == "caf" }) {
-            pending = old; requestRecognition(); return
-        }
         let file = dir.appendingPathComponent(UUID().uuidString).appendingPathExtension("caf")
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.record, mode: .measurement)
@@ -99,98 +106,177 @@ final class Dictation: ObservableObject {
             AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000, AVNumberOfChannelsKey: 1,
             AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false
         ])
-        audio.isMeteringEnabled = true
+        audio.delegate = self
         guard audio.record() else { throw PlanFailure("Couldn’t start the microphone.") }
-        recorder = audio; pending = file; preview = ""; endpoint = DictationEndpoint()
+        recorder = audio; pending = file; preview = ""
+        recordings.insert(file, at: 0)
         phase = .listening
-        meter = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.meterTick() }
+    }
+
+    nonisolated func audioRecorderDidFinishRecording(_ recorder: AVAudioRecorder, successfully flag: Bool) {
+        Task { @MainActor in
+            if self.recorder === recorder { self.finish(interrupted: true) }
         }
     }
 
-    private func meterTick() {
-        guard let audio = recorder else { return }
-        guard audio.isRecording else { finish(); return }
-        audio.updateMeters()
-        if endpoint.finished(at: audio.currentTime, power: audio.averagePower(forChannel: 0)) { finish() }
+    nonisolated func audioRecorderEncodeErrorDidOccur(_ recorder: AVAudioRecorder, error: Error?) {
+        Task { @MainActor in
+            if self.recorder === recorder { self.finish(interrupted: true) }
+        }
     }
 
-    func finish() {
+    func finish(interrupted: Bool = false) {
         guard phase == .listening else { return }
-        meter?.invalidate(); meter = nil
         recorder?.stop(); recorder = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        requestRecognition()
+        if interrupted {
+            phase = .ready
+            pending = nil
+            message = "Recording interrupted. Your audio is saved for transcription."
+            reload()
+        } else if let file = pending { transcribe(file) }
     }
 
-    private func scheduleRecognitionTimeout(file: URL, ticket: UUID) {
-        recognitionTimeout?.cancel()
-        let timeout = DispatchWorkItem { [weak self] in
-            guard let self, self.processing == ticket else { return }
-            self.recognition?.cancel()
-            self.recognized(text: nil, final: false, error: PlanFailure("Speech recognition timed out."), file: file, ticket: ticket)
-        }
-        recognitionTimeout = timeout
-        DispatchQueue.main.asyncAfter(deadline: .now() + 90, execute: timeout)
+    func retry(_ file: URL) {
+        guard phase == .ready, recordings.contains(file) else { return }
+        pending = file
+        transcribe(file)
     }
 
-    private func requestRecognition() {
-        guard let file = pending else { phase = .ready; return }
+    private func transcribe(_ file: URL) {
         phase = .recognizing
         beginFinishing()
         let ticket = UUID()
         processing = ticket
+        accumulated = ""; interim = ""; preview = ""; message = ""; incomplete = false
         Task {
             let permission = await withCheckedContinuation { reply in
                 SFSpeechRecognizer.requestAuthorization { reply.resume(returning: $0) }
             }
             guard processing == ticket else { return }
-            guard permission == .authorized, let speech = SFSpeechRecognizer(), speech.isAvailable else {
-                phase = .ready; endFinishing()
-                message = permission == .authorized ? "Speech recognition is unavailable. Your recording is saved." :
-                    "Allow speech recognition in Settings to transcribe your saved recording."
-                return
-            }
-            let request = SFSpeechURLRecognitionRequest(url: file)
-            request.shouldReportPartialResults = true
-            request.taskHint = .dictation
-            if speech.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
-            recognizer = speech
-            scheduleRecognitionTimeout(file: file, ticket: ticket)
-            recognition = speech.recognitionTask(with: request) { [weak self] result, error in
-                let text = result?.bestTranscription.formattedString
-                let final = result?.isFinal == true
-                Task { @MainActor in
-                    self?.recognized(text: text, final: final, error: error, file: file, ticket: ticket)
+            do {
+                guard permission == .authorized else { throw PlanFailure("Allow speech recognition in Settings.") }
+                guard let speech = SFSpeechRecognizer(), speech.isAvailable else {
+                    throw PlanFailure("Speech recognition is unavailable.")
                 }
-            }
+                recognizer = speech
+                input = try AVAudioFile(forReading: file, commonFormat: .pcmFormatFloat32, interleaved: false)
+                nextWindow(file, ticket: ticket)
+            } catch { fail(error) }
         }
     }
 
-    private func recognized(text: String?, final: Bool, error: Error?, file: URL, ticket: UUID) {
-        guard processing == ticket, phase == .recognizing else { return }
-        if let text, !text.isEmpty {
-            preview = text
-            scheduleRecognitionTimeout(file: file, ticket: ticket)
-        }
-        guard final || error != nil else { return }
-        recognitionTimeout?.cancel(); recognitionTimeout = nil
-        processing = nil; recognition = nil; recognizer = nil
-        guard !preview.isEmpty, let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent) else {
-            phase = .ready; endFinishing(); message = "Speech recognition returned no words. Your recording is saved for retry."
-            return
-        }
-        let draft = DictationDraft(id: id, original: preview, polished: nil)
+    private func fail(_ error: Error) {
+        recognitionTimeout?.cancel()
+        processing = nil; batch = nil; input = nil
+        recognition?.cancel(); recognition = nil; recognizer = nil
+        phase = .ready; pending = nil
+        message = "Recording saved for retry. " + error.localizedDescription
+        endFinishing()
+    }
+
+    private func nextWindow(_ file: URL, ticket: UUID) {
+        guard processing == ticket, let input, let recognizer else { return }
+        if input.framePosition >= input.length { complete(file); return }
         do {
-            try save(draft)
-            if final { try FileManager.default.removeItem(at: file); pending = nil }
-        } catch { phase = .ready; endFinishing(); message = error.localizedDescription; return }
-        preview = ""
-        guard final else {
-            phase = .ready; endFinishing(); message = "The partial transcript is ready to insert. Retry the saved recording for the rest."
+            windowStart = input.framePosition
+            let rate = Int(input.processingFormat.sampleRate)
+            guard rate > 0, let buffer = AVAudioPCMBuffer(pcmFormat: input.processingFormat,
+                        frameCapacity: AVAudioFrameCount(rate * 25)) else { throw PlanFailure("Invalid audio format.") }
+            try input.read(into: buffer)
+            guard let channel = buffer.floatChannelData?[0], buffer.frameLength > 0 else {
+                throw PlanFailure("Couldn’t read the recording.")
+            }
+            window = DictationWindow()
+            let available = Int(buffer.frameLength)
+            while window.frames < available {
+                let start = window.frames, end = min(start + max(rate / 20, 1), available)
+                var peak: Float = 0
+                for i in start..<end { peak = max(peak, abs(channel[i])) }
+                if window.add(frames: end - start, peak: peak, rate: rate) { break }
+            }
+            buffer.frameLength = AVAudioFrameCount(window.frames)
+            input.framePosition = windowStart + AVAudioFramePosition(window.frames)
+            if !window.hasAudio {
+                DispatchQueue.main.async { [weak self] in self?.nextWindow(file, ticket: ticket) }
+                return
+            }
+            let request = SFSpeechAudioBufferRecognitionRequest()
+            request.shouldReportPartialResults = true
+            request.taskHint = .dictation
+            if recognizer.supportsOnDeviceRecognition { request.requiresOnDeviceRecognition = true }
+            let current = UUID()
+            batch = current; interim = ""; interimEnd = 0
+            let timeout = DispatchWorkItem { [weak self] in
+                guard let self, self.batch == current else { return }
+                self.recognized(file, ticket: ticket, batch: current, text: nil, final: false,
+                                covered: 0, failed: true)
+            }
+            recognitionTimeout = timeout
+            DispatchQueue.main.asyncAfter(deadline: .now() + 90, execute: timeout)
+            recognition = recognizer.recognitionTask(with: request) { [weak self] result, error in
+                let text = result?.bestTranscription.formattedString
+                let final = result?.isFinal == true
+                let end = result?.bestTranscription.segments.last.map { $0.timestamp + $0.duration } ?? 0
+                Task { @MainActor in
+                    self?.recognized(file, ticket: ticket, batch: current, text: text, final: final,
+                                     covered: end, failed: error != nil)
+                }
+            }
+            request.append(buffer)
+            request.endAudio()
+        } catch { fail(error) }
+    }
+
+    private func joined(_ tail: String) -> String {
+        if accumulated.isEmpty { return tail }
+        if tail.isEmpty { return accumulated }
+        let language = recognizer?.locale.languageCode ?? ""
+        return accumulated + (["zh", "ja", "th", "lo", "km", "my"].contains(language) ? "" : " ") + tail
+    }
+
+    private func recognized(_ file: URL, ticket: UUID, batch current: UUID, text: String?,
+                            final: Bool, covered: Double, failed: Bool) {
+        guard processing == ticket, batch == current, let input else { return }
+        if let text, !text.isEmpty {
+            interim = text
+            interimEnd = covered
+            preview = joined(text)
+        }
+        guard final || failed else { return }
+        batch = nil
+        recognitionTimeout?.cancel(); recognitionTimeout = nil
+        if !final { recognition?.cancel() }
+        recognition = nil
+        if !interim.isEmpty,
+           let frame = window.resumeFrame(after: interimEnd, rate: Int(input.processingFormat.sampleRate)) {
+            input.framePosition = windowStart + AVAudioFramePosition(frame)
+        } else if (!final || interim.isEmpty) && window.lastVoice > 0 {
+            incomplete = true
+        }
+        accumulated = joined(interim)
+        preview = accumulated
+        DispatchQueue.main.async { [weak self] in self?.nextWindow(file, ticket: ticket) }
+    }
+
+    private func complete(_ file: URL) {
+        processing = nil; batch = nil; recognition = nil; recognizer = nil; input = nil
+        pending = nil
+        guard !accumulated.isEmpty, let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent) else {
+            fail(PlanFailure("Speech recognition returned no words."))
             return
         }
-        polish(draft)
+        let draft = DictationDraft(id: id, original: accumulated, polished: nil)
+        do {
+            // A failed retry must not overwrite an earlier successful transcript.
+            let previous = try AppGroup.dictations().first(where: { $0.id == id })
+            if !incomplete || previous == nil { try save(draft) }
+        } catch { fail(error); return }
+        preview = ""
+        if incomplete {
+            phase = .ready; endFinishing()
+            message = "Some audio could not be transcribed. The original recording is available to retry or export."
+        } else { polish(draft) }
     }
 
     private func save(_ draft: DictationDraft) throws {
@@ -226,45 +312,63 @@ final class Dictation: ObservableObject {
             let kept = try AppGroup.dictations().filter { $0.id != draft.id }
             try AppGroup.saveDictations(kept)
             drafts = kept
+            if let file = recording(for: draft) { try FileManager.default.removeItem(at: file) }
+            reload()
         } catch { message = error.localizedDescription }
     }
 
-    func discardRecording() {
-        guard phase == .ready, let file = pending else { return }
+    func recording(for draft: DictationDraft) -> URL? {
+        recordings.first { UUID(uuidString: $0.deletingPathExtension().lastPathComponent) == draft.id }
+    }
+
+    func discardRecording(_ file: URL) {
+        guard phase == .ready, recordings.contains(file) else { return }
         do {
             try FileManager.default.removeItem(at: file)
-            pending = nil; preview = ""; message = ""
+            message = ""; reload()
         } catch { message = error.localizedDescription }
     }
+
 }
 
 @MainActor
 struct DictationSection: View {
     @ObservedObject var dictation: Dictation
     @Environment(\.scenePhase) private var scene
-    @State private var confirmDiscard = false
+    @State private var discard: URL?
 
     private var label: String {
         switch dictation.phase {
-        case .ready: return dictation.pending == nil ? "Dictate with GPT" : "Retry saved recording"
+        case .ready: return "Record dictation"
         case .permission: return "Waiting for microphone access…"
         case .listening: return "Listening · Tap to finish"
         case .recognizing: return "Transcribing…"
-        case .polishing: return "Cleaning up with GPT…"
+        case .polishing: return "Editing dictation…"
         }
     }
 
     var body: some View {
         Section {
             Button { dictation.toggle() } label: {
-                Label(label, systemImage: dictation.phase == .listening ? "stop.circle.fill" : "mic.fill")
+                if dictation.phase == .ready { Image(systemName: "mic.fill").accessibilityLabel(label) }
+                else { Label(label, systemImage: dictation.phase == .listening ? "stop.circle.fill" : "waveform") }
             }
             .disabled(dictation.phase != .ready && dictation.phase != .listening)
             if !dictation.preview.isEmpty { Text(dictation.preview).textSelection(.enabled) }
             if !dictation.message.isEmpty { Text(dictation.message).font(.footnote) }
-            if dictation.phase == .ready, let file = dictation.pending {
-                ShareLink("Export saved recording", item: file)
-                Button("Discard recording", role: .destructive) { confirmDiscard = true }
+            if dictation.phase == .ready {
+                ForEach(dictation.recordings.filter { file in
+                    !dictation.drafts.contains { $0.id.uuidString == file.deletingPathExtension().lastPathComponent }
+                }, id: \.self) { file in
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let date = try? file.resourceValues(forKeys: [.creationDateKey]).creationDate {
+                            Text(date.formatted()).font(.caption)
+                        }
+                        Button("Transcribe saved recording") { dictation.retry(file) }
+                        ShareLink("Export recording", item: file)
+                        Button("Delete recording", role: .destructive) { discard = file }
+                    }.buttonStyle(.borderless)
+                }
             }
             if let latest = dictation.drafts.first {
                 Text(latest.text).textSelection(.enabled)
@@ -276,10 +380,16 @@ struct DictationSection: View {
                                 DisclosureGroup("Original") { Text(draft.original).textSelection(.enabled) }
                             }
                             ShareLink("Share text", item: draft.text)
+                            if let file = dictation.recording(for: draft) {
+                                ShareLink("Export recording", item: file)
+                                if dictation.phase == .ready {
+                                    Button("Transcribe again") { dictation.retry(file) }
+                                }
+                            }
                             if draft.polished == nil, dictation.phase == .ready {
                                 Button("Clean up with GPT") { dictation.polish(draft) }
                             }
-                        }.swipeActions {
+                        }.buttonStyle(.borderless).swipeActions(allowsFullSwipe: false) {
                             if dictation.phase == .ready {
                                 Button("Delete", role: .destructive) { dictation.remove(draft) }
                             }
@@ -288,20 +398,21 @@ struct DictationSection: View {
                 }
             }
         } header: { Text("Dictation") } footer: {
-            Text("Speak, then pause. We Board saves your words and sends the transcript to your connected ChatGPT account for cleanup. Return to your text field and tap Insert dictation.")
+            Text("Tap the mic, speak, then tap Stop. Pauses are kept in the recording. We Board saves your words and sends the transcript to your connected ChatGPT account for cleanup. Return to your text field and tap Insert dictation.")
         }
         .onAppear { dictation.reload() }
         .onChange(of: scene) { next in
-            if next == .background { dictation.finish() }
+            if next == .background { dictation.finish(interrupted: true) }
             if next == .active { dictation.reload() }
         }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { note in
             if (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? NSNumber)?.uintValue == AVAudioSession.InterruptionType.began.rawValue {
-                dictation.finish()
+                dictation.finish(interrupted: true)
             }
         }
-        .confirmationDialog("Discard this recording?", isPresented: $confirmDiscard) {
-            Button("Discard recording", role: .destructive) { dictation.discardRecording() }
+        .confirmationDialog("Delete this recording?", isPresented: Binding(
+            get: { discard != nil }, set: { if !$0 { discard = nil } }), presenting: discard) { file in
+            Button("Delete recording", role: .destructive) { dictation.discardRecording(file) }
         }
     }
 }
