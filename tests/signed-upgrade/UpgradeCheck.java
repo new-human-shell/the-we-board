@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.app.UiAutomation;
+import android.graphics.Bitmap;
 import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
@@ -13,6 +14,8 @@ import android.view.MotionEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -46,6 +49,13 @@ public final class UpgradeCheck extends Instrumentation {
             info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
                     | AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS;
             device.setServiceInfo(info);
+            if (phase.equals("typing") || phase.equals("clipboard")) {
+                if (phase.equals("typing")) verifyCorrectionAndUndo();
+                else verifyClipboard();
+                result.putString("result", "PASS " + phase);
+                finish(Activity.RESULT_OK, result);
+                return;
+            }
             settingsHome();
             clickLabel("Preferences");
             boolean seed = phase.equals("seed");
@@ -78,18 +88,8 @@ public final class UpgradeCheck extends Instrumentation {
             find(APP, BOARD, n -> str(n.getContentDescription()).startsWith(TRIGGER + ", " + OUTPUT)
                     || OUTPUT.equals(str(n.getText())), false);
             report("dictionary " + TRIGGER + " → " + OUTPUT);
-            step = "select keyboard";
-            shell("ime enable " + BOARD + "/org.weboard.ime.WeboardService");
-            shell("ime set " + BOARD + "/org.weboard.ime.WeboardService");
-            shell("am start -W -n " + PROBE + "/.Editor");
-            AccessibilityNodeInfo field = find(APP, PROBE, n -> n.isEditable(), false);
-            tap(field);
-            for (char letter : TRIGGER.toCharArray()) {
-                step = "type " + letter;
-                String key = String.valueOf(letter);
-                tap(find(IME, BOARD, n -> (str(n.getText()).equalsIgnoreCase(key)
-                        || str(n.getContentDescription()).toLowerCase(java.util.Locale.ROOT).startsWith(key + ", hold for")), false));
-            }
+            openEditor();
+            typeLetters(TRIGGER);
             step = "expand suggestions";
             tap(find(IME, BOARD, n -> str(n.getContentDescription()).startsWith("Expand all ")
                     && n.isEnabled(), false));
@@ -106,6 +106,102 @@ public final class UpgradeCheck extends Instrumentation {
             result.putString("result", "FAIL " + phase);
             finish(Activity.RESULT_CANCELED, result);
         }
+    }
+
+    private void openEditor() throws Exception {
+        step = "select keyboard and open host editor";
+        shell("ime enable " + BOARD + "/org.weboard.ime.WeboardService");
+        shell("ime set " + BOARD + "/org.weboard.ime.WeboardService");
+        shell("am start -W -n " + PROBE + "/.Editor");
+        tap(find(APP, PROBE, n -> n.isEditable(), false));
+    }
+
+    private void fillEditor(String value) {
+        AccessibilityNodeInfo field = find(APP, PROBE, n -> n.isEditable(), false);
+        Bundle args = new Bundle();
+        args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value);
+        check(field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args), "set host editor text");
+        if (!value.isEmpty()) {
+            Bundle selection = new Bundle();
+            selection.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, value.length());
+            selection.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, value.length());
+            field.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selection);
+        }
+    }
+
+    private void verifyClipboard() throws Exception {
+        final String address = "Me@Example.com";
+        final String source = "Reach " + address + " for details.";
+        settingsHome();
+        clickLabel("Clipboard");
+        step = "enable clipboard history";
+        Predicate<AccessibilityNodeInfo> history = n -> n.isCheckable()
+                && "Clipboard history".equals(str(n.getContentDescription()));
+        AccessibilityNodeInfo toggle = find(APP, BOARD, history, false);
+        if (!toggle.isChecked()) tap(toggle);
+        find(APP, BOARD, n -> history.test(n) && n.isChecked(), false);
+        openEditor();
+        step = "copy a sentence from the external editor";
+        fillEditor(source);
+        tap(find(APP, PROBE, n -> str(n.getText()).equalsIgnoreCase("Copy editor text"), false));
+        fillEditor("");
+        step = "paste the email from the quick suggestions";
+        tap(find(IME, BOARD, n -> ("Paste Email: " + address).equals(str(n.getContentDescription())), true));
+        find(APP, PROBE, n -> n.isEditable() && address.equals(str(n.getText())), false);
+        report("real clipboard quick chip inserted only the exact email");
+        fillEditor("");
+        step = "open keyboard clipboard";
+        tap(find(IME, BOARD, n -> "Clipboard".equals(str(n.getContentDescription())), false));
+        imeLabel("Select");
+        imeLabel(source);
+        imeLabel("Pin");
+        step = "read Pinned section";
+        find(IME, BOARD, n -> "Pinned".equals(str(n.getText())), false);
+        takeScreenshot("pinned-clipboard.png");
+        imeLabel(source);
+        step = "read pinned text pasted into external editor";
+        find(APP, PROBE, n -> n.isEditable() && source.equals(str(n.getText())), false);
+        report("actual keyboard pinned and pasted the full original clipboard text");
+    }
+
+    private void takeScreenshot(String filename) throws Exception {
+        Bitmap screenshot = device.takeScreenshot();
+        check(screenshot != null, "capture device screenshot");
+        try (FileOutputStream image = new FileOutputStream(new File(getContext().getExternalFilesDir(null), filename))) {
+            check(screenshot.compress(Bitmap.CompressFormat.PNG, 100, image), "write device screenshot");
+        } finally {
+            screenshot.recycle();
+        }
+    }
+
+    private void imeLabel(String label) {
+        step = "tap keyboard item " + label;
+        tap(find(IME, BOARD, n -> label.equals(str(n.getText())), true));
+    }
+
+    private void typeLetters(String letters) {
+        for (char letter : letters.toCharArray()) {
+            step = "type " + letter;
+            String key = String.valueOf(letter);
+            tap(find(IME, BOARD, n -> (str(n.getText()).equalsIgnoreCase(key)
+                    || str(n.getContentDescription()).toLowerCase(java.util.Locale.ROOT).startsWith(key + ", hold for")), false));
+        }
+    }
+
+    private void verifyCorrectionAndUndo() throws Exception {
+        openEditor();
+        step = "prepare typing context";
+        fillEditor("try ");
+        typeLetters("teh");
+        step = "wait for the correction";
+        find(IME, BOARD, n -> "the".equalsIgnoreCase(str(n.getText())), false);
+        tap(find(IME, BOARD, n -> str(n.getContentDescription()).startsWith("Space."), false));
+        step = "read corrected word";
+        find(APP, PROBE, n -> n.isEditable() && str(n.getText()).equals("try the "), false);
+        tap(find(IME, BOARD, n -> str(n.getContentDescription()).equals("Delete"), false));
+        step = "read restored spelling";
+        find(APP, PROBE, n -> n.isEditable() && str(n.getText()).equals("try teh"), false);
+        report("real keys corrected teh on Space, then Backspace restored teh");
     }
 
     private void settingsHome() throws Exception {

@@ -6,6 +6,7 @@ on:
     paths: ['tests/signed-upgrade/**', '.github/workflows/signed-upgrade.yml']
 permissions:
   contents: read
+  actions: read
 jobs:
   upgrade:
     runs-on: ubuntu-24.04
@@ -18,20 +19,18 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-ceo-124
+          path: ${{ runner.temp }}
+          run-id: 52006671544
+          github-token: ${{ github.token }}
       - name: Verify signed APKs and build the external UI probe
         run: |
-          curl -fLsS --retry 3 https://ld0.org/yhwh/android/weboard.apk -o "$RUNNER_TEMP/new.apk"
           echo "6195826cc1cc1b0abbdff171b151d3af48c56ce7bf183b69b4a69b5963971322  tests/signed-upgrade/ceo-120.apk" | sha256sum -c -
           echo "6a5d5154ef4f1a24ce0d8928279b7156dcca4ef61db4d1f074b9be07f06dd13e  $RUNNER_TEMP/new.apk" | sha256sum -c -
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
           tests/signed-upgrade/build.sh "$RUNNER_TEMP/probe"
-      - name: Preserve the signed baseline for the next in-place upgrade
-        uses: actions/upload-artifact@v4
-        with:
-          name: signed-ceo-124
-          path: ${{ runner.temp }}/new.apk
-          compression-level: 0
-          if-no-files-found: error
       - name: Enable KVM for the isolated emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
@@ -49,5 +48,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: signed-upgrade-checks
-          path: upgrade-*.log
+          path: upgrade-*
           if-no-files-found: ignore

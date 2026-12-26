@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# On a fresh emulator: run.sh OLD_SIGNED.apk NEW_SIGNED.apk PROBE.apk
+# On a fresh emulator: run.sh OLD_SIGNED.apk NEW_SIGNED.apk PROBE.apk [--clipboard]
 set -euo pipefail
 old=$1 new=$2 probe=$3
 pkg=org.weboard.ime.preview
@@ -38,3 +38,10 @@ adb install -r "$new"
 [[ "$(installed_version)" == "$new_version" ]]
 echo "Updated in place to signed build $new_version"
 phase verify
+adb shell -n dumpsys vibrator > upgrade-vibrator-before.log
+phase typing
+adb shell -n dumpsys vibrator > upgrade-vibrator-after.log
+if [[ "${4:-}" == --clipboard ]]; then
+    phase clipboard
+    adb pull /sdcard/Android/data/org.weboard.upgradecheck/files/pinned-clipboard.png upgrade-pinned-clipboard.png
+fi
