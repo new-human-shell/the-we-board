@@ -19,24 +19,18 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Restore the original signed build 124 downloaded from CEO
-        uses: actions/download-artifact@v4
-        with:
-          name: signed-ceo-124
-          path: ${{ runner.temp }}/previous
-          run-id: 52006671544
-          github-token: ${{ github.token }}
-      - name: Restore the signed 127 APK
+      - name: Restore the original signed build 127 downloaded from CEO
         uses: actions/download-artifact@v4
         with:
           name: signed-ceo-127
-          path: ${{ runner.temp }}/target
+          path: ${{ runner.temp }}/previous
           run-id: 52008797813
           github-token: ${{ github.token }}
       - name: Verify signed APKs and build the external UI probe
         run: |
-          echo "6a5d5154ef4f1a24ce0d8928279b7156dcca4ef61db4d1f074b9be07f06dd13e  $RUNNER_TEMP/previous/new.apk" | sha256sum -c -
-          echo "e2087f0cff062c7dc095f665ddbf83875456eb4731751dc1dcbcfaa3a980034f  $RUNNER_TEMP/target/previous.apk" | sha256sum -c -
+          curl -fLsS --retry 3 https://ld0.org/yhwh/android/weboard.apk -o "$RUNNER_TEMP/new.apk"
+          echo "e2087f0cff062c7dc095f665ddbf83875456eb4731751dc1dcbcfaa3a980034f  $RUNNER_TEMP/previous/previous.apk" | sha256sum -c -
+          echo "79da34747e328a95307d261b27c575fdf116df5fe01b39af9ff6480995b2b814  $RUNNER_TEMP/new.apk" | sha256sum -c -
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
           tests/signed-upgrade/build.sh "$RUNNER_TEMP/probe"
       - name: Enable KVM for the isolated emulator
@@ -51,7 +45,7 @@ jobs:
           target: default
           arch: x86_64
           profile: pixel_2
-          script: tests/signed-upgrade/run.sh "$RUNNER_TEMP/previous/new.apk" "$RUNNER_TEMP/target/previous.apk" "$RUNNER_TEMP/probe/probe.apk" --clipboard --history-image
+          script: tests/signed-upgrade/run.sh "$RUNNER_TEMP/previous/previous.apk" "$RUNNER_TEMP/new.apk" "$RUNNER_TEMP/probe/probe.apk" --clipboard --ranking
       - if: always()
         uses: actions/upload-artifact@v4
         with:

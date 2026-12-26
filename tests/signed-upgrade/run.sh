@@ -44,32 +44,36 @@ phase verify
 adb shell -n dumpsys vibrator > upgrade-vibrator-before.log
 phase typing
 adb shell -n dumpsys vibrator > upgrade-vibrator-after.log
+failed=0
+check_phase() {
+    phase "$1" || failed=1
+}
+collect() {
+    if adb shell -n run-as org.weboard.upgradecheck test -f "files/$1"; then
+        adb exec-out run-as org.weboard.upgradecheck cat "files/$1" > "upgrade-$1"
+    fi
+}
 if [[ "${4:-}" == --clipboard ]]; then
-    phase gear
-    for state in before after; do
-        adb exec-out run-as org.weboard.upgradecheck cat "files/gear-$state.log" > "upgrade-gear-$state.log"
-    done
-    phase clipboard
-    adb exec-out run-as org.weboard.upgradecheck cat files/pinned-clipboard.png > upgrade-pinned-clipboard.png
+    check_phase gear
+    for state in before after; do collect "gear-$state.log"; done
+    check_phase clipboard
+    collect pinned-clipboard.png
 fi
 if [[ "${5:-}" == --ranking ]]; then
-    phase globe
-    for when in before after; do
-        adb exec-out run-as org.weboard.upgradecheck cat "files/globe-$when.log" > "upgrade-globe-$when.log"
-    done
-    adb exec-out run-as org.weboard.upgradecheck cat files/globe-key.png > upgrade-globe-key.png
-    adb exec-out run-as org.weboard.upgradecheck cat files/language-chooser.png > upgrade-language-chooser.png
-    phase ranking
-    adb exec-out run-as org.weboard.upgradecheck cat files/cake-inline.png > upgrade-cake-inline.png
-    phase images
-    for name in quick history; do
-        adb exec-out run-as org.weboard.upgradecheck cat "files/image-$name.png" > "upgrade-image-$name.png"
-    done
+    check_phase globe
+    for when in before after; do collect "globe-$when.log"; done
+    collect globe-key.png
+    collect language-chooser.png
+    check_phase ranking
+    collect cake-inline.png
+    check_phase images
+    for name in quick history; do collect "image-$name.png"; done
     adb shell -n pm grant org.weboard.upgradecheck android.permission.READ_EXTERNAL_STORAGE
-    phase screenshot
-    adb exec-out run-as org.weboard.upgradecheck cat files/screenshot-chip.png > upgrade-screenshot-chip.png
+    check_phase screenshot
+    for name in chip history; do collect "screenshot-$name.png"; done
 fi
 if [[ "${5:-}" == --history-image ]]; then
-    phase image-history
-    adb exec-out run-as org.weboard.upgradecheck cat files/image-history.png > upgrade-image-history.png
+    check_phase image-history
+    collect image-history.png
 fi
+exit "$failed"

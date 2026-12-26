@@ -224,7 +224,15 @@ public final class UpgradeCheck extends Instrumentation {
             }
             locations.add(bounds);
         }
-        report("inline order without scrolling or opening the menu: Cake, Came, 🍰, 🎂");
+        AccessibilityNodeInfo row = find(IME, BOARD, n -> "Cake".equals(str(n.getText())), false).getParent();
+        List<String> inline = new ArrayList<>();
+        for (int i = 0; row != null && i < row.getChildCount(); i++) {
+            AccessibilityNodeInfo child = row.getChild(i);
+            if (child != null && child.isVisibleToUser() && !str(child.getText()).isEmpty()) inline.add(str(child.getText()));
+        }
+        check(inline.size() >= expected.length
+                && inline.subList(0, expected.length).equals(java.util.Arrays.asList(expected)), "actual inline order " + inline);
+        report("first four inline choices without scrolling or opening the menu: Cake, Came, 🍰, 🎂");
         takeScreenshot("cake-inline.png");
         step = "tap slice of cake";
         tap(find(IME, BOARD, n -> "🍰".equals(str(n.getText())), false));
@@ -290,8 +298,19 @@ public final class UpgradeCheck extends Instrumentation {
         takeScreenshot("screenshot-chip.png");
         tap(chip);
         step = "verify screenshot bytes in external rich editor";
-        find(APP, PROBE, n -> "Fresh screenshot received with matching bytes and grant".equals(str(n.getText())), false);
+        find(APP, PROBE, n -> "Fresh screenshot received 1 with matching bytes and grant".equals(str(n.getText())), false);
         report("fresh screenshot chip pasted the exact saved image into the external editor through a granted URI");
+        step = "find screenshot in stored clipboard history";
+        tap(find(IME, BOARD, n -> "Keyboard tools".equals(str(n.getContentDescription())), false));
+        tap(find(IME, BOARD, n -> "Clipboard".equals(str(n.getContentDescription())), false));
+        AccessibilityNodeInfo card = find(IME, BOARD, n -> "Screenshot".equals(str(n.getContentDescription())), true);
+        card.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId());
+        SystemClock.sleep(250);
+        card.refresh();
+        takeScreenshot("screenshot-history.png");
+        tap(card);
+        find(APP, PROBE, n -> "Fresh screenshot received 2 with matching bytes and grant".equals(str(n.getText())), false);
+        report("stored Screenshot card inserted the same original bytes again");
         getContext().getSharedPreferences("fixture", 0).edit().remove("screenshot").commit();
     }
 

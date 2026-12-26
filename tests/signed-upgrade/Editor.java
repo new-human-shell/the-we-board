@@ -26,7 +26,7 @@ import java.util.Arrays;
 
 public final class Editor extends Activity {
     private TextView mediaResult;
-    private int receivedImages;
+    private int receivedImages, receivedScreenshots;
 
     public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -104,7 +104,7 @@ public final class Editor extends Activity {
                 }
                 if (!Arrays.equals(expected, out.toByteArray())) throw new IllegalStateException("Image bytes differ");
             }
-            mediaResult.setText(screenshot ? "Fresh screenshot received with matching bytes and grant"
+            mediaResult.setText(screenshot ? "Fresh screenshot received " + (++receivedScreenshots) + " with matching bytes and grant"
                     : "WeBoard PNG received " + (++receivedImages) + " with matching bytes and grant");
             return true;
         } catch (Exception e) {
