@@ -19,6 +19,7 @@ import org.weboard.core.SuggestionLanguages;
 import org.weboard.core.SuggestionLanguages.Input;
 import org.weboard.core.SuggestionLanguages.Output;
 import org.weboard.ime.data.DictionaryRepository;
+import org.weboard.ime.data.ClipboardHistory;
 import org.weboard.ime.data.ImePreferences;
 import org.junit.After;
 import org.junit.Before;
@@ -116,6 +117,35 @@ public class CompositionTest {
 
     private String text() { return connection.getEditable().toString(); }
     private void type(String text) { text.codePoints().forEach(cp -> ime.onText(new String(Character.toChars(cp)))); }
+
+    @Test public void historyPasteTargetsSelectionWithoutSavingOrChangingPrimaryClipboard() {
+        android.content.ClipboardManager primary = ime.getSystemService(android.content.ClipboardManager.class);
+        primary.setPrimaryClip(android.content.ClipData.newPlainText("system", "unrelated"));
+        preferences.shared().edit().putString("pinned_clip", "kept").commit();
+        ClipboardHistory history = new ClipboardHistory(ime);
+        String id = history.clips(System.currentTimeMillis()).get(0).id();
+        ime.onCreateInputView();
+        ime.onStartInputView(ime.info, false);
+        connection.commitText("before [replace] after", 1);
+        Selection.setSelection(connection.getEditable(), 7, 16);
+        ime.onPasteClip(id);
+        assertEquals("before kept after", text());
+        assertEquals("unrelated", primary.getPrimaryClip().getItemAt(0).getText());
+        ime.onFinishInputView(false);
+        ime.onPasteClip(id);
+        assertEquals("before kept after", text());
+        ime.info.imeOptions |= EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
+        ime.onStartInput(ime.info, false);
+        ime.onStartInputView(ime.info, false);
+        ime.onPasteClip(id);
+        assertEquals("before kept after", text());
+        ime.info.imeOptions = EditorInfo.IME_ACTION_NONE;
+        ime.info.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD;
+        ime.onStartInput(ime.info, false);
+        ime.onStartInputView(ime.info, false);
+        ime.onPasteClip(id);
+        assertEquals("before kept after", text());
+    }
 
     @Test public void touchFeedbackPrecedesTypingAndNeverDoublesOnRelease() {
         View panel = ime.onCreateInputView();

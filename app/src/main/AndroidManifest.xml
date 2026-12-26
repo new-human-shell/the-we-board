@@ -75,6 +75,8 @@
         android:usesCleartextTraffic="false">
     <activity android:name="app.featurehost.FeaturePageActivity" android:exported="false" android:configChanges="keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|uiMode" />
         <activity
+            android:name=".EditClipActivity" android:exported="false" android:excludeFromRecents="true" />
+        <activity
             android:name=".SettingsActivity"
             android:enableOnBackInvokedCallback="true"
             android:exported="true"
@@ -134,6 +136,8 @@
          <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
             android:value="Keep the local ChatGPT sign-in callback available while the user approves access in the browser, then finish verification."/>
         </service>
+        <provider android:name="org.weboard.ime.data.ClipboardImageProvider"
+            android:authorities="${applicationId}.clipimages" android:exported="false" android:grantUriPermissions="true" />
         <provider android:name="org.yhwh.surface.FeatureSurfaceProvider" android:authorities="${applicationId}.installedSurface" android:exported="false" />
     </application>
 </manifest>

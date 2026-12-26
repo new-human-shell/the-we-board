@@ -56,6 +56,14 @@ jobs:
           --tests org.weboard.ime.KeyHapticsTest
           --tests org.weboard.ime.CompositionTest.hapticIntensityChangesKeyPulsesAndHonorsOffSettings
           --tests org.weboard.ime.data.TypingQualityTest
+      - name: Verify keyboard feedback and clipboard interactions
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[keyboard-test]')
+        run: |
+          ./gradlew :app:testDebugUnitTest \
+            --tests org.weboard.ime.KeyHapticsTest --tests org.weboard.ime.CoreIntegrationTest \
+            --tests org.weboard.ime.FloatingKeyboardTest --tests org.weboard.ime.MediaPickerTest \
+            --tests org.weboard.ime.KeyboardRenderingTest.recentClipOffersFullTextAndExactPartsOnlyWhileEligible \
+            --tests 'org.weboard.ime.*Clip*Test' --tests org.weboard.ime.CompositionTest
       - name: Build and check the unsigned preview
         run: |
           ./gradlew -PpreviewCode="$PREVIEW_CODE" :app:assembleRelease

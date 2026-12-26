@@ -147,15 +147,8 @@ final class MediaPicker {
                     if (pending != selection || !allowed || !ime.isInputViewShown()
                             || connection != ime.getCurrentInputConnection()
                             || current != ime.getCurrentInputEditorInfo() || !selection.matches(current)) return;
-                    ClipDescription description = new ClipDescription(selection.label, new String[]{selection.type});
-                    InputContentInfo image = new InputContentInfo(selection.uri, description, null);
-                    boolean inserted;
-                    try {
-                        inserted = connection.commitContent(image, InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null);
-                    } catch (SecurityException e) {
-                        inserted = false;
-                    }
-                    if (!inserted) Toast.makeText(ime, "Unable to insert image", Toast.LENGTH_SHORT).show();
+                    if (!insertImage(connection, selection.uri, selection.type, selection.label))
+                        Toast.makeText(ime, "Unable to insert image", Toast.LENGTH_SHORT).show();
                 }).create();
         prompt.setOnDismissListener(dialog -> {
             if (selection == pending) close();
@@ -168,6 +161,17 @@ final class MediaPicker {
             prompt.show();
         } catch (WindowManager.BadTokenException e) {
             close();
+        }
+    }
+
+    static boolean insertImage(InputConnection connection, Uri uri, String type, CharSequence label) {
+        if (uri == null || !"content".equals(uri.getScheme())) return false;
+        ClipDescription description = new ClipDescription(label, new String[]{type});
+        InputContentInfo image = new InputContentInfo(uri, description, null);
+        try {
+            return connection.commitContent(image, InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null);
+        } catch (SecurityException expiredGrant) {
+            return false;
         }
     }
 

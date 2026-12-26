@@ -6,6 +6,7 @@ import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
 import android.graphics.drawable.ColorDrawable;
+import android.media.AudioManager;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.MotionEvent;
@@ -13,6 +14,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.PopupWindow;
 import android.widget.TextView;
 
 import org.weboard.core.Candidate;
@@ -504,9 +506,134 @@ public class CoreIntegrationTest {
         }
     }
 
+    @Test public void gearToolsAndMicrophoneTickSilentlyOnContactOnce() {
+        List<String> actions = new ArrayList<>();
+        RecordingListener listener = new RecordingListener() {
+            @Override public void onSettings() { actions.add("settings"); }
+            @Override public void onTool(String tool) { actions.add(tool); }
+        };
+        KeyboardPanel panel = new KeyboardPanel(application, listener);
+        layout(panel);
+        View gear = requireDescription(panel, "Settings");
+        touch(gear, MotionEvent.ACTION_DOWN);
+        assertEquals(List.of(-1), listener.sounds);
+        assertTrue(actions.isEmpty());
+        touch(gear, MotionEvent.ACTION_UP);
+        assertEquals(List.of(-1), listener.sounds);
+        assertEquals(List.of("settings"), actions);
+
+        View tools = requireDescription(panel, "Keyboard tools");
+        touch(tools, MotionEvent.ACTION_DOWN);
+        assertEquals(List.of(-1, -1), listener.sounds);
+        touch(tools, MotionEvent.ACTION_UP);
+        requireDescription(panel, "Close keyboard tools").performClick();
+        assertEquals(List.of(-1, -1, -1), listener.sounds);
+
+        View mic = requireDescription(panel, "Voice typing");
+        touch(mic, MotionEvent.ACTION_DOWN);
+        assertEquals(List.of(-1, -1, -1, -1), listener.sounds);
+        touch(mic, MotionEvent.ACTION_UP);
+        assertEquals(List.of("settings", "voice"), actions);
+        assertEquals(4, listener.sounds.size());
+    }
+
+    @Test public void suggestionTapTicksOnceAndScrollCancellationStaysQuiet() {
+        try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).setup()) {
+            RecordingListener listener = new RecordingListener();
+            KeyboardPanel panel = new KeyboardPanel(controller.get(), listener);
+            controller.get().setContentView(panel);
+            panel.setCandidates("teh", List.of(Candidate.word("teh", "the", true)));
+            layout(panel);
+            View suggestion = requireDescription(panel, "the, teh");
+            touch(suggestion, MotionEvent.ACTION_DOWN);
+            // This is the event a scrolling parent delivers when it takes the gesture.
+            touch(suggestion, MotionEvent.ACTION_CANCEL);
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertTrue(listener.sounds.isEmpty());
+            assertEquals(0, listener.candidateSelections);
+
+            touch(suggestion, MotionEvent.ACTION_DOWN);
+            assertTrue(listener.sounds.isEmpty());
+            touch(suggestion, MotionEvent.ACTION_UP);
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertEquals(List.of(AudioManager.FX_KEYPRESS_STANDARD), listener.sounds);
+            assertEquals(1, listener.candidateSelections);
+            assertEquals("the", listener.lastCandidate.output);
+        }
+    }
+
+    @Test public void cursorTicksOnlyOnMovementAndTypingKeysKeepTheirSounds() {
+        RecordingListener listener = new RecordingListener();
+        KeyboardPanel panel = new KeyboardPanel(application, listener);
+        layout(panel);
+        View space = requireDescription(panel, "Space. Swipe left or right to move the cursor. Hold to switch keyboard.");
+        float center = space.getWidth() / 2f;
+        float density = space.getResources().getDisplayMetrics().density;
+        touch(space, MotionEvent.ACTION_DOWN);
+        touch(space, MotionEvent.ACTION_MOVE, center + density * 3);
+        assertEquals(0, listener.steps);
+        touch(space, MotionEvent.ACTION_MOVE, center + density * 11);
+        touch(space, MotionEvent.ACTION_MOVE, center + density * 12);
+        assertEquals(1, listener.cursor);
+        assertEquals(1, listener.steps);
+        touch(space, MotionEvent.ACTION_MOVE, center + density * 21);
+        touch(space, MotionEvent.ACTION_UP, center + density * 21);
+        assertEquals(2, listener.cursor);
+        assertEquals(2, listener.steps);
+        assertEquals(0, listener.spaces);
+
+        for (String description : List.of("a, hold for @", "Delete", "Enter")) {
+            View key = requireDescription(panel, description);
+            touch(key, MotionEvent.ACTION_DOWN);
+            touch(key, MotionEvent.ACTION_UP);
+        }
+        assertEquals(List.of(AudioManager.FX_KEYPRESS_SPACEBAR, AudioManager.FX_KEYPRESS_STANDARD,
+                AudioManager.FX_KEYPRESS_DELETE, AudioManager.FX_KEYPRESS_RETURN), listener.sounds);
+    }
+
+    @Test public void movingBetweenHeldAlternatesTicksOncePerChangedSelection() {
+        try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).setup()) {
+            RecordingListener listener = new RecordingListener();
+            KeyboardPanel panel = new KeyboardPanel(controller.get(), listener);
+            controller.get().setContentView(panel);
+            layout(panel);
+            View key = requireDescription(panel, "a, hold for @");
+            touch(key, MotionEvent.ACTION_DOWN);
+            Shadows.shadowOf(Looper.getMainLooper()).idleFor(150, TimeUnit.MILLISECONDS);
+            assertEquals(1, listener.holds);
+            assertEquals(0, listener.steps);
+            PopupWindow popup = Shadows.shadowOf(application).getLatestPopupWindow();
+            assertNotNull(popup);
+            View options = popup.getContentView();
+            options.measure(View.MeasureSpec.makeMeasureSpec(popup.getWidth(), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(popup.getHeight(), View.MeasureSpec.EXACTLY));
+            options.layout(0, 0, popup.getWidth(), popup.getHeight());
+            View accent = requireDescription(options, "à");
+            int[] location = new int[2];
+            accent.getLocationOnScreen(location);
+            float screenX = location[0] + accent.getWidth() / 2f;
+            float screenY = location[1] + accent.getHeight() / 2f;
+            key.getLocationOnScreen(location);
+            for (int action : List.of(MotionEvent.ACTION_MOVE, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP)) {
+                long time = SystemClock.uptimeMillis();
+                MotionEvent event = MotionEvent.obtain(time, time, action, screenX, screenY, 0);
+                event.offsetLocation(-location[0], -location[1]);
+                key.dispatchTouchEvent(event);
+                event.recycle();
+            }
+            assertEquals("à", listener.literalText);
+            assertEquals(1, listener.steps);
+            assertEquals(List.of(AudioManager.FX_KEYPRESS_STANDARD), listener.sounds);
+        }
+    }
+
     private static void touch(View key, int action) {
+        touch(key, action, key.getWidth() / 2f);
+    }
+
+    private static void touch(View key, int action, float x) {
         long time = SystemClock.uptimeMillis();
-        MotionEvent event = MotionEvent.obtain(time, time, action, key.getWidth() / 2f, key.getHeight() / 2f, 0);
+        MotionEvent event = MotionEvent.obtain(time, time, action, x, key.getHeight() / 2f, 0);
         key.dispatchTouchEvent(event);
         event.recycle();
     }
@@ -521,8 +648,13 @@ public class CoreIntegrationTest {
             View o = requireDescription(panel, "o, hold for {");
             pressAndRelease(o, 149);
             assertEquals("o", listener.literalText);
+            assertEquals(0, listener.holds);
             pressAndRelease(o, 150);
             assertEquals("o{", listener.literalText);
+            assertEquals(1, listener.holds);
+            assertEquals(0, listener.steps);
+            assertEquals(List.of(AudioManager.FX_KEYPRESS_STANDARD, AudioManager.FX_KEYPRESS_STANDARD),
+                    listener.sounds);
 
             View comma = requireDescription(panel, "Comma. Hold for emoji");
             pressAndRelease(comma, 150);
@@ -611,6 +743,11 @@ public class CoreIntegrationTest {
     }
 
     private static class RecordingListener implements KeyboardPanel.Listener {
+        final List<Integer> sounds = new ArrayList<>();
+        int holds, steps, cursor, spaces;
+        @Override public void onKeyPress(int sound) { sounds.add(sound); }
+        @Override public void onKeyHold() { holds++; }
+        @Override public void onSelectionStep() { steps++; }
         Candidate lastCandidate;
         int candidateSelections;
         int rawSelections;
@@ -618,7 +755,7 @@ public class CoreIntegrationTest {
         String literalText = "";
         @Override public void onText(String text) { literalText += text; }
         @Override public void onBackspace() { deletions++; }
-        @Override public void onSpace() { }
+        @Override public void onSpace() { spaces++; }
         @Override public void onEnter() { }
         @Override public void onShift(boolean lock) { }
         @Override public void onCandidate(Candidate candidate) {
@@ -629,7 +766,7 @@ public class CoreIntegrationTest {
         @Override public void onSettings() { }
         @Override public void onSwitchIme() { }
         @Override public void onModeToggle() { }
-        @Override public void onCursorMove(int delta) { }
+        @Override public void onCursorMove(int delta) { cursor += delta; }
         @Override public void onToggleIncognito() { }
         @Override public void onPaste() { }
         @Override public void onHideKeyboard() { }

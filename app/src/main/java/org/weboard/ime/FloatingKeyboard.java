@@ -24,15 +24,17 @@ final class FloatingKeyboard extends FrameLayout {
     private final LinearLayout tray;
     private final KeyboardPanel panel;
     private final Handle handle;
+    private final Runnable handleFeedback;
     private final int[] location = new int[2];
     private boolean floating;
     private float horizontal, vertical;
     private int left, top, travelX, travelY;
     private int systemLeft, systemRight, systemTop, systemBottom;
 
-    FloatingKeyboard(KeyboardPanel panel) {
+    FloatingKeyboard(KeyboardPanel panel, Runnable handleFeedback) {
         super(panel.getContext());
         this.panel = panel;
+        this.handleFeedback = handleFeedback;
         position = getContext().getSharedPreferences("floating_keyboard", Context.MODE_PRIVATE);
         horizontal = position.getFloat("x", .5f);
         vertical = position.getFloat("y", .72f);
@@ -143,7 +145,8 @@ final class FloatingKeyboard extends FrameLayout {
             super(context);
             slop = ViewConfiguration.get(context).getScaledTouchSlop();
             setContentDescription("Move keyboard. Tap to dock.");
-            setOnClickListener(v -> toggle());
+            setSoundEffectsEnabled(false);
+            setOnClickListener(v -> { handleFeedback.run(); toggle(); });
         }
 
         @Override protected void onDraw(Canvas canvas) {
@@ -166,7 +169,10 @@ final class FloatingKeyboard extends FrameLayout {
                     break;
                 case MotionEvent.ACTION_MOVE:
                 case MotionEvent.ACTION_UP:
-                    if (!moving && Math.hypot(dx, dy) > slop) moving = true;
+                    if (!moving && Math.hypot(dx, dy) > slop) {
+                        moving = true;
+                        handleFeedback.run();
+                    }
                     if (moving) {
                         if (travelX > 0) horizontal = Math.max(0, Math.min(1, startX + dx / travelX));
                         if (travelY > 0) vertical = Math.max(0, Math.min(1, startY + dy / travelY));

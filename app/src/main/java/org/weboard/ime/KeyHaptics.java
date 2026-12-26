@@ -27,6 +27,7 @@ final class KeyHaptics {
     private final Vibrator motor;
     private final boolean system;
     private final VibrationEffect custom;
+    private final VibrationEffect selectionTick;
     private final ContentResolver resolver;
     private ContentObserver observer;
     private boolean enabled = true;
@@ -59,6 +60,8 @@ final class KeyHaptics {
         system = managed || preferences.haptics() && strength < 0;
         custom = !system && preferences.haptics() && strength > 0 && motor != null && motor.hasVibrator()
                 ? VibrationEffect.createOneShot(strength, VibrationEffect.DEFAULT_AMPLITUDE) : null;
+        selectionTick = custom == null ? null : VibrationEffect.createOneShot(
+                Math.max(1, Math.min(8, strength / 2)), VibrationEffect.DEFAULT_AMPLITUDE);
         if (managed) {
             boolean intensity = supportsSystemIntensity(context.getResources());
             observer = new ContentObserver(new Handler(Looper.getMainLooper())) {
@@ -87,17 +90,39 @@ final class KeyHaptics {
 
     void press(View keyboard) {
         lastPress = -1;
-        if (!enabled || keyboard == null || !keyboard.isHapticFeedbackEnabled()) return;
-        if (system) {
-            keyboard.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+        int type = Build.VERSION.SDK_INT >= 27
+                ? HapticFeedbackConstants.KEYBOARD_PRESS : HapticFeedbackConstants.KEYBOARD_TAP;
+        if (emit(keyboard, type, custom) && system)
             lastPress = SystemClock.uptimeMillis();
-        } else if (custom != null) {
-            if (Build.VERSION.SDK_INT >= 33) {
-                motor.vibrate(custom, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH));
-            } else {
-                motor.vibrate(custom);
-            }
+    }
+
+    void hold(View keyboard) {
+        lastPress = -1;
+        // Use the IME category on newer Android so the keyboard vibration switch
+        // also governs a successful hold and the quieter steps within a gesture.
+        int type = Build.VERSION.SDK_INT >= 34 ? HapticFeedbackConstants.KEYBOARD_PRESS
+                : HapticFeedbackConstants.LONG_PRESS;
+        emit(keyboard, type, custom);
+    }
+
+    void step(View keyboard) {
+        lastPress = -1;
+        int type = Build.VERSION.SDK_INT >= 34 ? HapticFeedbackConstants.KEYBOARD_RELEASE
+                : Build.VERSION.SDK_INT >= 27 ? HapticFeedbackConstants.TEXT_HANDLE_MOVE
+                : HapticFeedbackConstants.CLOCK_TICK;
+        emit(keyboard, type, selectionTick);
+    }
+
+    private boolean emit(View keyboard, int type, VibrationEffect effect) {
+        if (!enabled || keyboard == null || !keyboard.isHapticFeedbackEnabled()) return false;
+        if (system) return keyboard.performHapticFeedback(type);
+        if (effect == null) return false;
+        if (Build.VERSION.SDK_INT >= 33) {
+            motor.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH));
+        } else {
+            motor.vibrate(effect);
         }
+        return true;
     }
 
     void release(View keyboard) {

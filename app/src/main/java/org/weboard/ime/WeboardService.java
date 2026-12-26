@@ -2,6 +2,10 @@ package org.weboard.ime;
 
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ClipDescription;
+import org.weboard.ime.data.ClipboardHistory;
+import org.weboard.ime.data.ClipParts;
+import org.weboard.ime.data.ClipboardImages;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.inputmethodservice.InputMethodService;
@@ -35,6 +39,10 @@ import org.weboard.ime.ui.FontHelper;
 import org.weboard.ime.ui.KeyboardPanel;
 
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CancellationException;
@@ -52,6 +60,28 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final StringBuilder composing = new StringBuilder();
     private ImePreferences preferences;
+    private ClipboardHistory clipHistory;
+    private ClipboardManager systemClipboard;
+    private boolean inputViewActive, watchingClipboard;
+    private long classifiedClipTime;
+    private final ThreadPoolExecutor imageCopies = new ThreadPoolExecutor(0, 1, 20, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(8));
+    private final Map<Long, Boolean> copyingImages = new HashMap<>();
+    private long clipboardSession;
+    // Completion must survive disposal of this IME's ordinary editor callbacks so that
+    // an abandoned import can still remove its private file.
+    private final Handler imageResults = new Handler(Looper.getMainLooper());
+    private final Runnable expireImages = this::scheduleImageExpiry;
+
+    private void scheduleImageExpiry() {
+        main.removeCallbacks(expireImages);
+        long now = System.currentTimeMillis(), next = Long.MAX_VALUE;
+        for (ClipboardHistory.Clip clip : clipHistory.clips(now)) {
+            if (clip.image() && !clip.pinned()) next = Math.min(next, clip.time() + ClipboardHistory.LIFETIME);
+        }
+        if (next != Long.MAX_VALUE) main.postDelayed(expireImages, Math.max(1, next - now));
+    }
+    private final ClipboardManager.OnPrimaryClipChangedListener clipListener = this::captureClipboard;
     private KeyHaptics haptics;
     private AudioManager audio;
     private int capsFlags;
@@ -130,6 +160,16 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
             shiftState = 0;
             updateShift();
         }
+        if (key == null || "clipboard_enabled".equals(key) || ClipboardHistory.ENABLED.equals(key)
+                || "incognito".equals(key) || "clipboard_suggestions".equals(key) || KeyboardTools.KEY.equals(key)) {
+            if ("incognito".equals(key) || ClipboardHistory.ENABLED.equals(key) || "clipboard_enabled".equals(key)) {
+                clipHistory.ignoreThrough(System.currentTimeMillis());
+            }
+            if (!preferences.clipboardEnabled() || !preferences.bool(ClipboardHistory.ENABLED, false)) {
+                clipHistory.clear(false, System.currentTimeMillis());
+            }
+            updateClipboardSession();
+        }
         if (!ImePreferences.DISABLED_LANGUAGE_PAIRS.equals(key)) {
             if (panel != null) panel.reloadPreferences();
             updateNavigationBar();
@@ -140,6 +180,10 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
     @Override public void onCreate() {
         super.onCreate();
         preferences = ImePreferences.forTyping(this);
+        clipHistory = new ClipboardHistory(this);
+        imageCopies.execute(() -> ClipboardImages.cleanStale(getApplicationContext()));
+        main.post(expireImages);
+        systemClipboard = getSystemService(ClipboardManager.class);
         layout = preferences.activeLayout();
         dictionaryMode = preferences.weBoardEnabled();
         typing = new TypingModel(getApplicationContext());
@@ -197,7 +241,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         updateNavigationBar();
         configureForEditor(getCurrentInputEditorInfo());
         updateCandidates();
-        floating = new FloatingKeyboard(panel);
+        floating = new FloatingKeyboard(panel, () -> haptics.press(panel));
         return floating;
     }
 
@@ -210,6 +254,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
 
     @Override public void onStartInput(EditorInfo info, boolean restarting) {
         super.onStartInput(info, restarting);
+        stopClipboardSession();
         selectionRange = info != null && info.initialSelStart != info.initialSelEnd;
         if (restarting && getCurrentInputConnection() != null) {
             getCurrentInputConnection().finishComposingText();
@@ -227,6 +272,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
 
     @Override public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
+        inputViewActive = true;
         if (panel != null) {
             updateNavigationBar();
             panel.resetTransientPanels();
@@ -234,6 +280,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
             if (Build.VERSION.SDK_INT >= 35) panel.requestApplyInsets();
         }
         if (repository == null || repository.version() != indexedVersion) reloadDictionary();
+        updateClipboardSession();
         updateShift();
         updateCandidates();
     }
@@ -303,11 +350,13 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
     }
 
     @Override public void onWindowHidden() {
+        stopClipboardSession();
         dictation.onLeavingEditor();
         super.onWindowHidden();
     }
 
     @Override public void onFinishInputView(boolean finishingInput) {
+        stopClipboardSession();
         dictation.onLeavingEditor();
         commitRaw();
         clearContext();
@@ -317,6 +366,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
     }
 
     @Override public void onFinishInput() {
+        stopClipboardSession();
         dictation.onLeavingEditor();
         // Android may already have switched editors here. Never insert old text into a new one.
         sessionId++;
@@ -930,6 +980,21 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
     }
 
     @Override public void onTool(String id) {
+        if ("Pin current clip".equals(id)) {
+            if (canUseClipHistory() && systemClipboard != null) {
+                ClipData primary = systemClipboard.getPrimaryClip();
+                if (captureImage(primary, true)) return;
+                if (primary == null || primary.getItemCount() == 0 || ClipboardHistory.sensitive(primary.getDescription())
+                        || primary.getItemAt(0).getText() == null || primary.getItemAt(0).getText().length() == 0
+                        || primary.getItemAt(0).getText().length() > ClipboardHistory.MAX_TEXT) {
+                    notifyUser("Copy text or an image to pin");
+                    return;
+                }
+                clipHistory.capture(primary, System.currentTimeMillis(), true);
+                if (panel != null) panel.refreshClipboard();
+            }
+            return;
+        }
         if ("voice".equals(id) && (!allowsDictation()
                 || !DictationSession.eligible(getCurrentInputEditorInfo()))) return;
         if (id.equals("languages") || id.equals("keyboard_resize") || id.equals("toolbar")) {
@@ -963,26 +1028,6 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
             case "Copy" -> connection.performContextMenuAction(android.R.id.copy);
             case "Cut" -> connection.performContextMenuAction(android.R.id.cut);
             case "Paste" -> onPaste();
-            case "Enable clipboard" -> preferences.shared().edit().putBoolean("clipboard_enabled", true).apply();
-            case "Pin current clip" -> {
-                if (noLearning || preferences.incognito()) {
-                    notifyUser("Pinning is off in this field");
-                    return;
-                }
-                ClipboardManager manager = getSystemService(ClipboardManager.class);
-                ClipData clip = manager == null ? null : manager.getPrimaryClip();
-                CharSequence text = clip == null || clip.getItemCount() == 0 ? null : clip.getItemAt(0).getText();
-                if (text == null || text.length() == 0 || text.length() > 8192) {
-                    notifyUser("Copy up to 8,192 characters to pin");
-                } else if (clip.getDescription().getExtras() != null
-                        && clip.getDescription().getExtras().getBoolean("android.content.extra.IS_SENSITIVE")) {
-                    notifyUser("Sensitive clips cannot be pinned");
-                } else preferences.shared().edit().putString("pinned_clip", text.toString()).apply();
-            }
-            case "Paste pinned" -> {
-                String pin = preferences.string("pinned_clip", "");
-                if (!pin.isEmpty() && preferences.clipboardEnabled()) connection.commitText(pin, 1);
-            }
             case "gif_search", "sticker" -> {
                 if (!numeric) mediaPicker.open(this, id);
             }
@@ -1056,9 +1101,150 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         if (Build.VERSION.SDK_INT < 28 || !switchToPreviousInputMethod()) onSwitchIme();
     }
 
+    private boolean canUseClipHistory() {
+        return inputViewActive && !sensitive && !noLearning && !preferences.incognito() && preferences.clipboardEnabled();
+    }
+
+    private void stopClipboardSession() {
+        if (inputViewActive && (sensitive || noLearning || preferences.incognito())) clipHistory.ignoreThrough(System.currentTimeMillis());
+        inputViewActive = false;
+        clipboardSession++;
+        updateClipboardSession();
+    }
+
+    private void updateClipboardSession() {
+        if (clipHistory == null) return;
+        boolean allowed = canUseClipHistory();
+        boolean watch = allowed && systemClipboard != null && preferences.bool(ClipboardHistory.ENABLED, false);
+        if (watch != watchingClipboard) {
+            watchingClipboard = watch;
+            if (watch) systemClipboard.addPrimaryClipChangedListener(clipListener);
+            else systemClipboard.removePrimaryClipChangedListener(clipListener);
+        }
+        if (panel != null) {
+            panel.setClipboardAvailable(allowed);
+            if (!watch) panel.setQuickClip(null);
+        }
+        if (watch) captureClipboard();
+    }
+
+    private void captureClipboard() {
+        if (!watchingClipboard || !canUseClipHistory()) return;
+        ClipDescription desc = systemClipboard.getPrimaryClipDescription();
+        if (ClipboardHistory.sensitive(desc)) {
+            if (panel != null) panel.setQuickClip(null);
+            return;
+        }
+        long now = System.currentTimeMillis();
+        long timestamp = desc.getTimestamp();
+        boolean fresh = timestamp > now - ClipboardHistory.LIFETIME;
+        boolean classified = Build.VERSION.SDK_INT >= 31
+                && desc.getClassificationStatus() == ClipDescription.CLASSIFICATION_COMPLETE;
+        if (fresh && timestamp > clipHistory.lastSeen()) {
+            ClipData primary = systemClipboard.getPrimaryClip();
+            if (!captureImage(primary, false)) clipHistory.capture(primary, now, false);
+            if (classified) classifiedClipTime = timestamp;
+        } else if (fresh && classified && timestamp == clipHistory.lastSeen() && timestamp != classifiedClipTime) {
+            // Android may publish entities in a later clipboard event with the original timestamp.
+            clipHistory.updateClassification(systemClipboard.getPrimaryClip(), now);
+            classifiedClipTime = timestamp;
+        }
+        if (panel != null) {
+            ClipboardHistory.Clip recent = null;
+            if (desc.getTimestamp() > now - 90_000 && preferences.bool("clipboard_suggestions", true)) {
+                for (ClipboardHistory.Clip c : clipHistory.clips(now)) {
+                    if (!c.image() && c.time() == desc.getTimestamp()) { recent = c; break; }
+                }
+            }
+            panel.setQuickClip(recent);
+        }
+    }
+
+    private boolean captureImage(ClipData primary, boolean pin) {
+        if (primary == null || primary.getItemCount() == 0 || ClipboardHistory.sensitive(primary.getDescription())
+                || !primary.getDescription().hasMimeType("image/*")) return false;
+        android.net.Uri source = primary.getItemAt(0).getUri();
+        if (source == null || !"content".equals(source.getScheme())) return false;
+        long timestamp = primary.getDescription().getTimestamp();
+        if (copyingImages.containsKey(timestamp)) {
+            if (pin) copyingImages.put(timestamp, true);
+            return true;
+        }
+        long now = System.currentTimeMillis();
+        if (pin) {
+            ClipboardHistory.Clip existing = clipHistory.capturedImage(timestamp, now);
+            if (existing != null) {
+                clipHistory.change(Collections.singleton(existing.id()), true, now);
+                if (panel != null) panel.refreshClipboard();
+                return true;
+            }
+        }
+        long epoch = clipHistory.imageGeneration(), session = clipboardSession;
+        clipHistory.ignoreThrough(timestamp);
+        copyingImages.put(timestamp, pin);
+        try {
+            imageCopies.execute(() -> {
+                String file = null;
+                try { file = ClipboardImages.copy(getApplicationContext(), source); }
+                catch (java.io.IOException | RuntimeException unavailable) { /* Source permission can expire. */ }
+                String result = file;
+                imageResults.post(() -> {
+                    boolean shouldPin = Boolean.TRUE.equals(copyingImages.remove(timestamp));
+                    boolean active = !destroyed && clipboardSession == session && canUseClipHistory()
+                            && clipHistory.imageGeneration() == epoch && (shouldPin || watchingClipboard);
+                    boolean saved = result != null && active &&
+                            clipHistory.addImage(result, timestamp, shouldPin, System.currentTimeMillis());
+                    if (!saved && result != null) ClipboardImages.remove(this, result);
+                    if (active && shouldPin && !saved) notifyUser("Image unavailable or clipboard image storage is full");
+                    if (saved) {
+                        scheduleImageExpiry();
+                        if (panel != null) panel.refreshClipboard();
+                    }
+                });
+            });
+        } catch (RejectedExecutionException busy) {
+            copyingImages.remove(timestamp);
+            if (pin) notifyUser("Clipboard images are busy. Try again shortly.");
+        }
+        return true;
+    }
+
+    @Override public void onPasteClip(String id) {
+        InputConnection connection = getCurrentInputConnection();
+        if (connection == null || !canUseClipHistory()) return;
+        ClipboardHistory.Clip clip = clipHistory.find(id, System.currentTimeMillis());
+        if (clip == null) return;
+        if (clip.image()) {
+            String type = ClipboardImages.type(clip.id());
+            EditorInfo editor = getCurrentInputEditorInfo();
+            if (editor == null || !MediaPicker.accepts(editor.contentMimeTypes, type)) {
+                notifyUser("This field doesn't accept this image");
+                return;
+            }
+            commitRaw();
+            clearContext();
+            if (!MediaPicker.insertImage(connection, ClipboardImages.uri(this, clip.id()), type, "Clipboard image"))
+                notifyUser("Unable to insert image");
+            return;
+        }
+        commitRaw();
+        clearContext();
+        connection.commitText(clip.text(), 1);
+    }
+
+    @Override public void onPasteClipPart(ClipboardHistory.Clip displayed, ClipParts.Part part) {
+        InputConnection connection = getCurrentInputConnection();
+        if (connection == null || !canUseClipHistory()) return;
+        String output = clipHistory.resolve(displayed, part, System.currentTimeMillis());
+        if (output == null) return;
+        commitRaw();
+        clearContext();
+        connection.commitText(output, 1);
+    }
+
     @Override public void onPaste() {
         if (sensitive || !preferences.clipboardEnabled()) return;
-        // Clipboard is read only in response to an explicit user tap, never polled or retained.
+        // Explicit paste can also use the current system clip without saving it to history.
         InputConnection connection = getCurrentInputConnection();
         if (connection == null) return;
         ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
@@ -1069,7 +1255,20 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         }
         CharSequence text = clip.getItemAt(0).getText();
         if (text == null) {
-            Toast.makeText(this, "Copy text to paste it here", Toast.LENGTH_SHORT).show();
+            android.net.Uri uri = clip.getItemAt(0).getUri();
+            EditorInfo editor = getCurrentInputEditorInfo();
+            if (uri != null && editor != null && "content".equals(uri.getScheme())) {
+                for (int i = 0; i < clip.getDescription().getMimeTypeCount(); i++) {
+                    String type = clip.getDescription().getMimeType(i);
+                    if (MediaPicker.accepts(editor.contentMimeTypes, type)) {
+                        commitRaw();
+                        if (!MediaPicker.insertImage(connection, uri, type, "Clipboard image"))
+                            notifyUser("This app could not paste the image");
+                        return;
+                    }
+                }
+            }
+            notifyUser("This field cannot paste this type of clip");
             return;
         }
         commitRaw();
@@ -1104,17 +1303,20 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
     }
 
     @Override public void onKeyPress(int sound) {
-        if (audio != null) audio.playSoundEffect(sound, preferences.keyVolume());
+        if (audio != null && sound >= 0) audio.playSoundEffect(sound, preferences.keyVolume());
         haptics.press(panel);
     }
 
     @Override public void onKeyRelease() { haptics.release(panel); }
+    @Override public void onKeyHold() { haptics.hold(panel); }
+    @Override public void onSelectionStep() { haptics.step(panel); }
 
     private void feedback(int sound) {
         if (panel == null || !panel.isCompletingPress()) onKeyPress(sound);
     }
 
     @Override public void onDestroy() {
+        stopClipboardSession();
         destroyed = true;
         if (haptics != null) haptics.close();
         dictation.close();
@@ -1122,6 +1324,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         sessionId++;
         if (preferences != null) preferences.shared().unregisterOnSharedPreferenceChangeListener(preferenceListener);
         if (pendingLookup != null) pendingLookup.cancel(true);
+        imageCopies.shutdownNow();
         worker.shutdownNow();
         main.removeCallbacksAndMessages(null);
         super.onDestroy();

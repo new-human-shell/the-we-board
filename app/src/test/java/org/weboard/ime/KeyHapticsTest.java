@@ -1,6 +1,7 @@
 package org.weboard.ime;
 
 import android.app.Application;
+import android.os.Build;
 import android.os.SystemClock;
 import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
@@ -74,6 +75,8 @@ public class KeyHapticsTest {
         app.getContentResolver().notifyChange(Settings.System.getUriFor("keyboard_vibration_enabled"), null);
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
         haptics.press(keyboard);
+        haptics.hold(keyboard);
+        haptics.step(keyboard);
         haptics.close();
         assertEquals(List.of(HapticFeedbackConstants.KEYBOARD_TAP), events);
     }
@@ -92,5 +95,48 @@ public class KeyHapticsTest {
         assertEquals(35L, shadow.getMilliseconds());
         VibrationAttributes attributes = (VibrationAttributes) shadow.getVibrationAttributesFromLastVibration();
         assertEquals(VibrationAttributes.USAGE_TOUCH, attributes.getUsage());
+    }
+
+    @Test @Config(sdk = {28, 35})
+    public void systemHoldAndSelectionUsePlatformFeedbackAndConsumeThePendingRelease() {
+        Application app = RuntimeEnvironment.getApplication();
+        ImePreferences preferences = new ImePreferences(app);
+        preferences.shared().edit().clear().commit();
+        KeyHaptics haptics = new KeyHaptics(app, preferences);
+        List<Integer> events = new ArrayList<>();
+        View keyboard = recordPlatformFeedback(app, events);
+        haptics.press(keyboard);
+        SystemClock.sleep(250);
+        haptics.hold(keyboard);
+        haptics.release(keyboard);
+        haptics.press(keyboard);
+        SystemClock.sleep(250);
+        haptics.step(keyboard);
+        haptics.release(keyboard);
+        int hold = Build.VERSION.SDK_INT >= 34
+                ? HapticFeedbackConstants.KEYBOARD_PRESS : HapticFeedbackConstants.LONG_PRESS;
+        int step = Build.VERSION.SDK_INT >= 34
+                ? HapticFeedbackConstants.KEYBOARD_RELEASE : HapticFeedbackConstants.TEXT_HANDLE_MOVE;
+        assertEquals(List.of(HapticFeedbackConstants.KEYBOARD_PRESS, hold,
+                HapticFeedbackConstants.KEYBOARD_PRESS, step), events);
+
+        preferences.shared().edit().putBoolean(ImePreferences.HAPTICS, false).commit();
+        KeyHaptics disabled = new KeyHaptics(app, preferences);
+        events.clear();
+        disabled.press(keyboard);
+        disabled.hold(keyboard);
+        disabled.step(keyboard);
+        disabled.release(keyboard);
+        assertTrue(events.isEmpty());
+        assertFalse(Shadows.shadowOf(app.getSystemService(Vibrator.class)).isVibrating());
+    }
+
+    private static View recordPlatformFeedback(Application app, List<Integer> events) {
+        return new View(app) {
+            @Override public boolean performHapticFeedback(int kind) {
+                events.add(kind);
+                return true;
+            }
+        };
     }
 }

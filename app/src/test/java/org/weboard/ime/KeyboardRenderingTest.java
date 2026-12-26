@@ -18,6 +18,8 @@ import org.weboard.core.CandidateEngine;
 import org.weboard.core.DictionaryParser;
 import org.weboard.core.Entry;
 import org.weboard.ime.data.ImePreferences;
+import org.weboard.ime.data.ClipboardHistory.Clip;
+import org.weboard.ime.data.ClipParts;
 import org.weboard.ime.data.TypingModel;
 import org.weboard.ime.ui.KeyboardPanel;
 import org.junit.Test;
@@ -45,6 +47,32 @@ import java.util.Set;
 @Config(sdk = 35, qualifiers = "w412dp-h915dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class KeyboardRenderingTest {
+    @Test public void recentClipOffersFullTextAndExactPartsOnlyWhileEligible() {
+        Activity activity = activity(null);
+        List<String> pasted = new ArrayList<>();
+        KeyboardPanel panel = new KeyboardPanel(activity, new NoOpListener() {
+            @Override public void onPasteClipPart(Clip clip, ClipParts.Part part) {
+                pasted.add(part == null ? clip.text() : part.text(clip.text()));
+            }
+        });
+        activity.setContentView(panel);
+        String text = "Email me at Me@Example.com";
+        Clip clip = new Clip("token", text, System.currentTimeMillis(), false);
+        panel.setClipboardAvailable(true);
+        panel.setQuickClip(clip);
+        assertNotNull(findDescription(panel, "Paste copied text: " + text));
+        View email = findDescription(panel, "Paste Email: Me@Example.com");
+        assertNotNull(email);
+        assertTrue(email.performClick());
+        assertEquals(List.of("Me@Example.com"), pasted);
+        panel.setQuickClip(clip);
+        View old = findDescription(panel, "Paste Email: Me@Example.com");
+        panel.setClipboardAvailable(false);
+        old.performClick();
+        assertEquals(List.of("Me@Example.com"), pasted);
+        assertTrue(findDescription(panel, "Paste Email: Me@Example.com") == null);
+    }
+
     @Test public void agentModelReplyPersists() throws Exception {
         Activity activity = activity(null);
         // Captured reply to a two-row shortcut and connected-button request.

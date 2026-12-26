@@ -34,6 +34,14 @@ import android.widget.TextView;
 
 import org.weboard.core.Candidate;
 import org.weboard.ime.R;
+import org.weboard.ime.EditClipActivity;
+import org.weboard.ime.data.ClipboardHistory;
+import org.weboard.ime.data.ClipboardImages;
+import org.weboard.ime.data.ClipboardHistory.Clip;
+import org.weboard.ime.data.ClipParts;
+import android.content.Intent;
+import java.util.HashSet;
+import java.util.Set;
 import org.weboard.ime.data.ImePreferences;
 import org.weboard.ime.data.KeyRows;
 import org.weboard.ime.data.Layouts;
@@ -55,6 +63,8 @@ public final class KeyboardPanel extends LinearLayout {
     public interface Listener {
         default void onKeyPress(int sound) { }
         default void onKeyRelease() { }
+        default void onKeyHold() { }
+        default void onSelectionStep() { }
         default void onLayout(String id) {}
         default void onTool(String id) {}
         default void onGlide(String trail) {}
@@ -75,9 +85,14 @@ public final class KeyboardPanel extends LinearLayout {
         void onCursorMove(int delta);
         void onToggleIncognito();
         void onPaste();
+        default void onPasteClip(String id) {}
+        default void onPasteClipPart(Clip displayed, ClipParts.Part part) {
+            if (part == null) onPasteClip(displayed.id());
+        }
         void onHideKeyboard();
     }
 
+    private static final int SILENT_CONTROL = -1;
     private static final int TOOL_WIDTH = 42;
     private static final String DIGITS = "1234567890";
     private static final String TOP_SYMBOLS = "%\\|=[]<>{}";
@@ -99,6 +114,13 @@ public final class KeyboardPanel extends LinearLayout {
     private int chartPage;
     private int toolPage;
     private String toolPanel = "";
+    private final ClipboardHistory clips;
+    private boolean clipboardAvailable, selectingClips;
+    private final Set<String> selectedClips = new HashSet<>();
+    private Clip quickClip;
+    private Clip displayedQuickClip;
+    private HorizontalScrollView quickClipScroll;
+    private final Runnable expireClipboard = this::refreshClipboard;
     private KeyboardIcon microphone;
     private TextView privateLabel, speechLabel;
     private String speechStatus;
@@ -107,6 +129,7 @@ public final class KeyboardPanel extends LinearLayout {
     private LinearLayout top;
     private TextView spaceKey;
     private KeyboardIcon toolsKey;
+    private TextView clipboardHeading;
     private KeyboardIcon expandKey;
 
     private FrameLayout body;
@@ -119,6 +142,7 @@ public final class KeyboardPanel extends LinearLayout {
     private int holdDelay;
     private int suggestionCount;
     private View pendingTap;
+    private boolean allowRollover;
     private Runnable pendingHold;
     private boolean completingPress;
     private LinearLayout alternateOptions;
@@ -154,6 +178,7 @@ public final class KeyboardPanel extends LinearLayout {
     public KeyboardPanel(Context context, Listener listener) {
         super(context);
         this.listener = listener;
+        clips = new ClipboardHistory(context);
         setOrientation(VERTICAL);
         setClipChildren(false);
         setClipToPadding(false);
@@ -356,6 +381,7 @@ public final class KeyboardPanel extends LinearLayout {
         cancelTouches();
         closePopup();
         toolPanel = "";
+        clearClipSelection();
         boolean rebuild = expanded || toolsVisible || emojiVisible || symbolsPage != 0;
         expanded = false;
         toolsVisible = false;
@@ -376,6 +402,10 @@ public final class KeyboardPanel extends LinearLayout {
         topBar.addView(toolsKey, new LayoutParams(dp(42), LayoutParams.MATCH_PARENT));
         FrameLayout bar = new FrameLayout(getContext());
         topBar.addView(bar, new LayoutParams(0, LayoutParams.MATCH_PARENT, 1));
+        clipboardHeading = text("Clipboard", 18, foregroundColor);
+        clipboardHeading.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        clipboardHeading.setPadding(dp(8), 0, 0, 0);
+        bar.addView(clipboardHeading, new FrameLayout.LayoutParams(-1, -1));
         microphone = icon(Kind.MIC, "Voice typing", () -> listener.onTool("voice"));
         microphone.setInk(accentForeground);
         microphone.setBackground(new InsetDrawable(background(accentColor, 24), dp(4), dp(4), dp(4), dp(4)));
@@ -395,6 +425,9 @@ public final class KeyboardPanel extends LinearLayout {
             toolbar.addView(key, new LayoutParams(0, dp(44), 1));
         }
 
+        quickClipScroll = clipScroll();
+        displayedQuickClip = null;
+        bar.addView(quickClipScroll, new FrameLayout.LayoutParams(-1, dp(40), Gravity.CENTER));
         suggestionBar = new LinearLayout(getContext());
         suggestionBar.setGravity(Gravity.CENTER_VERTICAL);
         bar.addView(suggestionBar, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT,
@@ -407,11 +440,11 @@ public final class KeyboardPanel extends LinearLayout {
         for (int i = 0; i < candidateLabels.length; i++) {
             final int position = i;
             TextView label = stripLabel(dictionary || !KeyRows.autoCaps(layout) ? preferences.candidateSize() : 16);
-            clickable(label, () -> {
+            clickable(label, AudioManager.FX_KEYPRESS_STANDARD, () -> {
                 Candidate candidate = displayedCandidate(position);
                 if (candidate != null) listener.onCandidate(candidate);
             });
-            label.setOnLongClickListener(view -> {
+            longClickable(label, view -> {
                 Candidate candidate = displayedCandidate(position);
                 if (candidate == null) return false;
                 showCandidateInfo(view, candidate);
@@ -431,6 +464,7 @@ public final class KeyboardPanel extends LinearLayout {
         suggestionBar.addView(expandKey, new LayoutParams(dp(TOOL_WIDTH), dp(44)));
         speechLabel = stripLabel(14);
         speechLabel.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
+        clickable(speechLabel, () -> listener.onTool("recover_voice"));
 
         bar.addView(speechLabel, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT,
                 LayoutParams.MATCH_PARENT));
@@ -456,10 +490,15 @@ public final class KeyboardPanel extends LinearLayout {
         if (toolbar == null) return;
         boolean composing = !toolsVisible && (!query.isEmpty() || !candidates.isEmpty())
                 && !sensitive && !rawMode && inputKind == 0;
-        boolean voice = voiceAllowed && preferences.voiceTyping() && !preferences.incognito()
+        boolean inClipboard = toolsVisible && "clipboard".equals(toolPanel) && !sensitive;
+        boolean voice = !inClipboard && voiceAllowed && preferences.voiceTyping() && !preferences.incognito()
                 && !sensitive && inputKind == 0 && !expanded;
         top.setVisibility(voice || preferences.showSuggestions() || toolsVisible || dictionary
                 || layout.startsWith("zh-") || "ja-JP".equals(layout) ? VISIBLE : GONE);
+        clipboardHeading.setVisibility(inClipboard ? VISIBLE : GONE);
+        if (inClipboard) {
+            clipboardHeading.setText(selectingClips ? selectedClips.size() + " selected" : "Clipboard");
+        }
         boolean typing = composing && !query.isEmpty();
         toolsKey.setVisibility(typing ? GONE : VISIBLE);
         boolean activeSpeech = voice && speechStatus != null && (!recoverSpeech || !typing);
@@ -475,26 +514,32 @@ public final class KeyboardPanel extends LinearLayout {
         speechLabel.setVisibility(activeSpeech ? VISIBLE : GONE);
         speechLabel.setEllipsize(finish ? TextUtils.TruncateAt.START : TextUtils.TruncateAt.END);
         speechLabel.setText(activeSpeech ? speechStatus : "");
-        if (activeSpeech && recoverSpeech) {
-            speechLabel.setOnClickListener(v -> listener.onTool("recover_voice"));
-            speechLabel.setFocusable(true);
-        } else {
-            speechLabel.setOnClickListener(null);
-            speechLabel.setClickable(false);
-            speechLabel.setFocusable(false);
-        }
+        speechLabel.setClickable(activeSpeech && recoverSpeech);
+        speechLabel.setEnabled(activeSpeech && recoverSpeech);
+        speechLabel.setFocusable(activeSpeech && recoverSpeech);
         privateLabel.setVisibility(sensitive ? VISIBLE : GONE);
         boolean grid = dictionary && typing || layout.startsWith("zh-") || "ja-JP".equals(layout);
         expandKey.setVisibility(grid && !candidates.isEmpty() || expanded ? VISIBLE : GONE);
-        toolbar.setVisibility(composing || sensitive || activeSpeech ? GONE : VISIBLE);
-        suggestionBar.setVisibility(composing && !activeSpeech ? VISIBLE : GONE);
+        boolean showClip = quickClip != null && !quickClip.text().isEmpty() && clipboardAvailable && !sensitive && !toolsVisible
+                && !typing && !activeSpeech && !emojiVisible;
+        Clip displayed = showClip ? quickClip : null;
+        if (displayed != displayedQuickClip) {
+            displayedQuickClip = displayed;
+            quickClipScroll.removeAllViews();
+            if (displayed != null) fillClipScroll(quickClipScroll, displayed, true);
+            quickClipScroll.scrollTo(0, 0);
+        }
+        quickClipScroll.setVisibility(showClip ? VISIBLE : GONE);
+        toolbar.setVisibility(inClipboard || composing || sensitive || activeSpeech || showClip ? GONE : VISIBLE);
+        suggestionBar.setVisibility(composing && !activeSpeech && !showClip ? VISIBLE : GONE);
         if (toolsKey.isSelected() != toolsVisible) {
             toolsKey.setSelected(toolsVisible);
             toolsKey.setExpanded(toolsVisible);
             toolsKey.setInk(toolsVisible ? accentColor : foregroundColor);
-            toolsKey.setContentDescription(toolsVisible ? "Close keyboard tools" : "Keyboard tools");
             toolsKey.setBackground(toolsKeyBackground(toolsVisible));
         }
+        String toolDescription = inClipboard ? "Back to keyboard" : toolsVisible ? "Close keyboard tools" : "Keyboard tools";
+        if (!toolDescription.contentEquals(toolsKey.getContentDescription())) toolsKey.setContentDescription(toolDescription);
         if (composing) {
             boolean ready = expanded || (!candidates.isEmpty() && query.equals(displayedQuery));
             expandKey.setEnabled(ready);
@@ -585,6 +630,10 @@ public final class KeyboardPanel extends LinearLayout {
     }
 
     private void toggleTools() {
+        if (toolsVisible && "clipboard".equals(toolPanel)) {
+            resetTransientPanels();
+            return;
+        }
         if (toolsVisible && !toolPanel.isEmpty()) {
             toolPanel = "";
             refreshBody();
@@ -636,7 +685,7 @@ public final class KeyboardPanel extends LinearLayout {
                     key.setContentDescription(item.text());
                     if (item.color() != null) key.setTextColor(Color.parseColor(item.color()));
                     if (item.background() != null) key.setBackground(keyBackground(Color.parseColor(item.background()), 6));
-                    clickable(key, () -> {
+                    clickable(key, AudioManager.FX_KEYPRESS_STANDARD, () -> {
                         if (!sensitive && inputKind == 0) listener.onShortcut(item.text());
                     });
                     touchCharacter(key, "", false);
@@ -894,10 +943,10 @@ public final class KeyboardPanel extends LinearLayout {
             note.setEllipsize(TextUtils.TruncateAt.END);
             note.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             addView(note, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-            clickable(this, () -> {
+            clickable(this, AudioManager.FX_KEYPRESS_STANDARD, () -> {
                 if (query.equals(displayedQuery)) listener.onCandidate(candidate);
             });
-            setOnLongClickListener(v -> {
+            longClickable(this, v -> {
                 if (!query.equals(displayedQuery)) return false;
                 showCandidateInfo(this, candidate);
                 return true;
@@ -957,6 +1006,7 @@ public final class KeyboardPanel extends LinearLayout {
             }
             case "language_switcher" -> chooseLayout();
             case "textediting", "jarvis", "clipboard" -> {
+                clearClipSelection();
                 toolPanel = id;
                 toolsVisible = true;
                 emojiVisible = expanded = false;
@@ -1014,21 +1064,7 @@ public final class KeyboardPanel extends LinearLayout {
                 return;
             }
             case "clipboard" -> {
-                if (preferences.clipboardEnabled()) {
-                    panel.addView(text("Clipboard", 18, foregroundColor), new LayoutParams(-1, dp(42)));
-                    actions(panel, "Paste", "Pin current clip");
-                    String pin = preferences.string("pinned_clip", "");
-                    if (!pin.isEmpty()) {
-                        TextView item = text(pin, 16, foregroundColor);
-                        item.setMaxLines(2);
-                        item.setEllipsize(TextUtils.TruncateAt.END);
-                        clickable(item, () -> { resetTransientPanels(); listener.onTool("Paste pinned"); });
-                        LinearLayout line = row(panel);
-                        addKey(line, item, 2);
-                        addKey(line, function("Unpin", "Unpin", () ->
-                                preferences.shared().edit().remove("pinned_clip").apply()), 1);
-                    }
-                } else actions(panel, "Enable clipboard");
+                showClipboard(panel);
                 return;
             }
         }
@@ -1089,6 +1125,211 @@ public final class KeyboardPanel extends LinearLayout {
         addKey(footer, edit, 1);
     }
 
+    public void setClipboardAvailable(boolean allowed) {
+        if (clipboardAvailable == allowed) return;
+        clipboardAvailable = allowed;
+        clearClipSelection();
+        if (!allowed) quickClip = null;
+        refreshClipboard();
+    }
+
+    public void setQuickClip(Clip clip) {
+        quickClip = clip;
+        refreshClipboard();
+    }
+
+    public void refreshClipboard() {
+        handler.removeCallbacks(expireClipboard);
+        long now = System.currentTimeMillis();
+        if (quickClip != null) {
+            long remaining = quickClip.time() + 90_000L - now;
+            if (remaining <= 0 || !clipboardAvailable) quickClip = null;
+            else handler.postDelayed(expireClipboard, remaining);
+        }
+        refreshTop();
+        if (toolsVisible && "clipboard".equals(toolPanel)) refreshBody();
+    }
+
+    private void clearClipSelection() {
+        selectedClips.clear();
+        selectingClips = false;
+    }
+
+    private HorizontalScrollView clipScroll() {
+        HorizontalScrollView scroll = new HorizontalScrollView(getContext());
+        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.setFillViewport(true);
+        return scroll;
+    }
+
+    private void fillClipScroll(HorizontalScrollView scroll, Clip clip, boolean quick) {
+        LinearLayout row = new LinearLayout(getContext());
+        row.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        if (quick) addClipButton(row, clip, null, true);
+        for (ClipParts.Part part : clip.parts()) addClipButton(row, clip, part, quick);
+        scroll.addView(row);
+    }
+
+    private void addClipButton(LinearLayout row, Clip clip, ClipParts.Part part, boolean quick) {
+        String value = part == null ? clip.text() : part.text(clip.text());
+        TextView button = text(value, 15, foregroundColor);
+        button.setSingleLine();
+        button.setEllipsize(TextUtils.TruncateAt.END);
+        button.setMaxWidth(dp(part == null && !clip.parts().isEmpty() ? 148 : 220));
+        button.setPadding(dp(10), 0, dp(10), 0);
+        button.setBackground(background(functionColor, 20));
+        button.setContentDescription((part == null ? "Paste copied text" : "Paste " + part.kind()) + ": " + value);
+        clickable(button, () -> {
+            if (!clipboardAvailable || sensitive) return;
+            if (quick && (displayedQuickClip != clip || clip.time() <= System.currentTimeMillis() - 90_000)) return;
+            if (!quick && (selectingClips || !toolsVisible || !"clipboard".equals(toolPanel))) return;
+            listener.onPasteClipPart(clip, part);
+            setQuickClip(null);
+        });
+        LayoutParams params = new LayoutParams(-2, dp(38));
+        params.setMarginEnd(dp(4));
+        row.addView(button, params);
+    }
+
+    private void showClipboard(LinearLayout panel) {
+        panel.setPadding(dp(8), dp(2), dp(8), 0);
+        if (!preferences.clipboardEnabled()) {
+            clipButton(panel, "Enable clipboard", () ->
+                    preferences.shared().edit().putBoolean("clipboard_enabled", true).apply());
+            return;
+        }
+        if (!clipboardAvailable) {
+            if (!sensitive) clipButton(panel, "Paste current", listener::onPaste);
+            return;
+        }
+        long now = System.currentTimeMillis();
+        List<Clip> items = clips.clips(now);
+        selectedClips.removeIf(id -> items.stream().noneMatch(c -> c.id().equals(id)));
+        boolean history = preferences.bool(ClipboardHistory.ENABLED, false);
+        LinearLayout bar = new LinearLayout(getContext());
+        panel.addView(bar, new LayoutParams(-1, dp(44)));
+        if (selectingClips) {
+            clipButton(bar, "Done", () -> { clearClipSelection(); refreshClipboard(); });
+            if (!selectedClips.isEmpty()) {
+                if (items.stream().anyMatch(c -> !c.pinned() && selectedClips.contains(c.id())))
+                    clipButton(bar, "Pin", () -> changeClips(true));
+                if (items.stream().anyMatch(c -> c.pinned() && selectedClips.contains(c.id())))
+                    clipButton(bar, "Unpin", () -> changeClips(false));
+                if (selectedClips.size() == 1 && items.stream().anyMatch(c -> !c.image()
+                        && selectedClips.contains(c.id()))) clipButton(bar, "Edit", () -> {
+                    if (!clipboardAvailable || selectedClips.size() != 1) return;
+                    String id = selectedClips.iterator().next();
+                    clearClipSelection();
+                    getContext().startActivity(new Intent(getContext(), EditClipActivity.class)
+                            .putExtra("id", id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                });
+                clipButton(bar, "Delete", () -> changeClips(null));
+            }
+        } else {
+            clipButton(bar, "Paste current", listener::onPaste);
+            if (!history) clipButton(bar, "Pin current", () -> listener.onTool("Pin current clip"));
+            if (!items.isEmpty()) clipButton(bar, "Select", () -> {
+                selectingClips = true;
+                refreshClipboard();
+            });
+            clipButton(bar, history ? "History on" : "Turn on history", () -> {
+                if (history) clips.clear(false, System.currentTimeMillis());
+                preferences.shared().edit().putBoolean(ClipboardHistory.ENABLED, !history).apply();
+                refreshClipboard();
+            });
+        }
+        ScrollView scroll = new ScrollView(getContext());
+        LinearLayout list = new LinearLayout(getContext());
+        list.setOrientation(VERTICAL);
+        scroll.addView(list);
+        panel.addView(scroll, new LayoutParams(-1, 0, 1));
+        if (items.isEmpty()) {
+            list.addView(text(history ? "Copied text and images appear here for one hour." : "Turn on history to keep copied text and images for one hour.", 14, mutedColor));
+        }
+        long nextExpiry = Long.MAX_VALUE;
+        int columns = availableWidth() >= dp(360) ? 2 : 1;
+        for (boolean pinned : new boolean[]{true, false}) {
+            LinearLayout clipRow = null;
+            boolean heading = false;
+            for (Clip item : items) {
+                if (item.pinned() != pinned) continue;
+                if (!pinned) nextExpiry = Math.min(nextExpiry, item.time() + ClipboardHistory.LIFETIME);
+                if (!heading) {
+                    TextView title = text(pinned ? "Pinned" : "Recent", 13, accentColor);
+                    title.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                    list.addView(title, new LayoutParams(-1, dp(28)));
+                    heading = true;
+                }
+                TextView card = text(item.image() ? "Clipboard image" : item.text(), 16, foregroundColor);
+                if (item.image()) {
+                    card.setCompoundDrawablePadding(dp(10));
+                    ClipboardImages.thumbnail(card, item.id(), dp(48));
+                }
+                card.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                card.setPadding(dp(12), dp(6), dp(12), dp(6));
+                card.setMinHeight(dp(44));
+                card.setMaxLines(3);
+                card.setEllipsize(TextUtils.TruncateAt.END);
+                boolean selected = selectedClips.contains(item.id());
+                card.setSelected(selected);
+                card.setBackground(background(selected ? accentColor : keyColor, 10));
+                if (selected) card.setTextColor(accentForeground);
+                clickable(card, () -> {
+                    if (!clipboardAvailable) return;
+                    if (selectingClips) {
+                        if (!selectedClips.add(item.id())) selectedClips.remove(item.id());
+                        refreshClipboard();
+                    } else {
+                        if (item.text().isEmpty()) listener.onPasteClip(item.id());
+                        else listener.onPasteClipPart(item, null);
+                        setQuickClip(null);
+                    }
+                });
+                longClickable(card, view -> {
+                    if (!clipboardAvailable) return false;
+                    selectingClips = true;
+                    selectedClips.add(item.id());
+                    refreshClipboard();
+                    return true;
+                });
+                if (clipRow == null || clipRow.getChildCount() == columns) {
+                    clipRow = new LinearLayout(getContext());
+                    clipRow.setWeightSum(columns);
+                    list.addView(clipRow, new LayoutParams(-1, -2));
+                }
+                LinearLayout cell = new LinearLayout(getContext());
+                cell.setOrientation(VERTICAL);
+                LayoutParams cellSize = new LayoutParams(0, -2, 1);
+                cellSize.setMargins(dp(2), 0, dp(2), dp(4));
+                clipRow.addView(cell, cellSize);
+                cell.addView(card, new LayoutParams(-1, -2));
+                if (!selectingClips && !item.parts().isEmpty()) {
+                    HorizontalScrollView detail = clipScroll();
+                    fillClipScroll(detail, item, false);
+                    cell.addView(detail, new LayoutParams(-1, dp(42)));
+                }
+            }
+        }
+        if (nextExpiry != Long.MAX_VALUE) handler.postDelayed(expireClipboard, Math.max(1, nextExpiry - now));
+    }
+
+    private void changeClips(Boolean pinned) {
+        if (!clipboardAvailable) return;
+        // With recording off, an unpinned clip has no place in recent history.
+        if (Boolean.FALSE.equals(pinned) && !preferences.bool(ClipboardHistory.ENABLED, false)) pinned = null;
+        clips.change(selectedClips, pinned, System.currentTimeMillis());
+        if (quickClip != null && selectedClips.contains(quickClip.id())) quickClip = null;
+        clearClipSelection();
+        refreshClipboard();
+    }
+
+    private void clipButton(LinearLayout parent, String label, Runnable action) {
+        TextView button = text(label, 14, accentColor);
+        clickable(button, action);
+        parent.addView(button, parent.getOrientation() == HORIZONTAL
+                ? new LayoutParams(0, -1, 1) : new LayoutParams(-1, dp(44)));
+    }
+
     private void actions(LinearLayout panel, String... titles) {
         LinearLayout line = row(panel);
         for (String title : titles) {
@@ -1130,8 +1371,8 @@ public final class KeyboardPanel extends LinearLayout {
                     line = new LinearLayout(getContext());
                     for (int i = 0; i < columns; i++) {
                         TextView key = text("", preferences.emojiSize(), foregroundColor);
-                        clickable(key, () -> listener.onText(key.getText().toString()));
-                        key.setOnLongClickListener(v -> {
+                        clickable(key, AudioManager.FX_KEYPRESS_STANDARD, () -> listener.onText(key.getText().toString()));
+                        longClickable(key, v -> {
                             String variants = Emoji.variants(key.getText().toString());
                             if (variants.isEmpty()) return false;
                             showAlternates(key, variants, false);
@@ -1209,7 +1450,7 @@ public final class KeyboardPanel extends LinearLayout {
         KeyTextView key = keyText(shiftState == 0 ? base : KeyRows.shift(layout, base), 23, false);
         key.setTag(base);
         letterKeys.add(key);
-        clickable(key, () -> listener.onText(key.getText().toString()));
+        clickable(key, AudioManager.FX_KEYPRESS_STANDARD, () -> listener.onText(key.getText().toString()));
         String alternates = KeyRows.alternates(layout, value);
         if (!shortcut.isEmpty() && preferences.symbolHints()) {
             key.setCornerHint(shortcut, mutedColor);
@@ -1225,7 +1466,7 @@ public final class KeyboardPanel extends LinearLayout {
     private KeyTextView insertionKey(String label, String value) {
         KeyTextView key = keyText(label, 23, false);
         key.setContentDescription(value);
-        clickable(key, () -> insertText(value));
+        clickable(key, AudioManager.FX_KEYPRESS_STANDARD, () -> insertText(value));
         return key;
     }
 
@@ -1280,7 +1521,7 @@ public final class KeyboardPanel extends LinearLayout {
             label.setHorizontallyScrolling(false);
             label.setEllipsize(TextUtils.TruncateAt.END);
             label.setPadding(dp(4), 0, dp(4), 0);
-            clickable(label, listener::onEnter);
+            clickable(label, AudioManager.FX_KEYPRESS_RETURN, listener::onEnter);
             key = label;
         }
         key.setBackground(keyBackground(accentColor, 32));
@@ -1295,9 +1536,8 @@ public final class KeyboardPanel extends LinearLayout {
         space.setContentDescription("Space. Swipe left or right to move the cursor. Hold to switch keyboard.");
         space.setTypeface(Typeface.DEFAULT);
         space.setBackground(keyBackground(borders ? keyColor : functionColor, 7));
-        clickable(space, listener::onSpace);
-        space.setHapticFeedbackEnabled(false);
-        space.setOnLongClickListener(v -> { chooseLayout(); return true; });
+        clickable(space, AudioManager.FX_KEYPRESS_SPACEBAR, listener::onSpace);
+        longClickable(space, v -> { chooseLayout(); return true; });
         space.setOnTouchListener(new OnTouchListener() {
             float initialX, initialY, lastX;
             boolean dragging, held;
@@ -1329,12 +1569,13 @@ public final class KeyboardPanel extends LinearLayout {
                             int delta = (int) ((event.getX() - lastX) / dp(9));
                             if (delta != 0) {
                                 listener.onCursorMove(delta);
+                                listener.onSelectionStep();
                                 lastX += delta * dp(9);
                             }
                         }
                         return true;
                     case MotionEvent.ACTION_UP:
-                        listener.onKeyRelease();
+                        if (!held && !dragging && pendingTap == view) listener.onKeyRelease();
                         if (pendingTap == view) finishTap();
                         return true;
                     case MotionEvent.ACTION_CANCEL:
@@ -1379,7 +1620,7 @@ public final class KeyboardPanel extends LinearLayout {
             @Override public boolean onTouch(View view, MotionEvent event) {
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
-                        finishTap();
+                        finishPreviousTap();
                         pressed = true;
                         repeats = words = 0;
                         startX = event.getX();
@@ -1389,7 +1630,9 @@ public final class KeyboardPanel extends LinearLayout {
                         return true;
                     case MotionEvent.ACTION_MOVE:
                         if (!sensitive && preferences.swipeDelete()) {
-                            words = Math.max(0, (int) ((startX - event.getX()) / dp(30)));
+                            int next = Math.max(0, (int) ((startX - event.getX()) / dp(30)));
+                            if (next != words) listener.onSelectionStep();
+                            words = next;
                             view.setContentDescription(words > 0 ? "Delete " + words + " words" : "Delete");
                         }
                         if (!inside(view, event, 0)) {
@@ -1449,7 +1692,7 @@ public final class KeyboardPanel extends LinearLayout {
     }
 
     private void touch(View view, Runnable longPress) {
-        bindTouch(view, longPress, -1, false);
+        bindTouch(view, longPress, SILENT_CONTROL, false);
     }
 
     private void touchCharacter(TextView key, String alternates, boolean letter) {
@@ -1460,12 +1703,18 @@ public final class KeyboardPanel extends LinearLayout {
     // Android splits touches between child views. Roll the first tap into the
     // editor when the next thumb lands, even if the fingers lift in reverse order.
     private void pressKey(View key, Runnable hold, int sound) {
-        if (sound >= 0) listener.onKeyPress(sound);
-        finishTap();
+        listener.onKeyPress(sound);
+        finishPreviousTap();
         pendingTap = key;
+        allowRollover = sound != SILENT_CONTROL;
         pendingHold = hold;
         key.setPressed(true);
         if (hold != null) schedule(hold, holdDelay);
+    }
+
+    private void finishPreviousTap() {
+        if (allowRollover) finishTap();
+        else if (pendingTap != null) cancelTap(pendingTap);
     }
 
     private void cancelTap(View key) {
@@ -1500,9 +1749,7 @@ public final class KeyboardPanel extends LinearLayout {
     @SuppressLint("ClickableViewAccessibility") // Taps and alternates share clickAfterPress.
     private void bindTouch(View view, Runnable longPress, int sound, boolean character) {
         if (longPress != null) {
-            // We give feedback on contact, including for keys with alternates.
-            if (sound >= 0) view.setHapticFeedbackEnabled(false);
-            view.setOnLongClickListener(v -> { longPress.run(); return true; });
+            longClickable(view, v -> { longPress.run(); return true; });
         }
         view.setOnTouchListener(new OnTouchListener() {
             int pointer;
@@ -1538,6 +1785,7 @@ public final class KeyboardPanel extends LinearLayout {
                                     && dy > dp(preferences.flickDistance()) && Math.abs(dx) < dp(12)
                                     && ((KeyTextView) target).cornerHint != null) {
                                 flick = ((KeyTextView) target).cornerHint;
+                                listener.onSelectionStep();
                                 cancelTap(target);
                             } else if (!inside(target, event, index)) {
                                 cancelTap(target);
@@ -1554,7 +1802,7 @@ public final class KeyboardPanel extends LinearLayout {
                     case MotionEvent.ACTION_POINTER_UP:
                     case MotionEvent.ACTION_UP:
                         if (event.getPointerId(index) != pointer) return true;
-                        if (sound >= 0) listener.onKeyRelease();
+                        if (pendingTap == target) listener.onKeyRelease();
                         if (target == glideAnchor) {
                             trace(target, event.getX(index), event.getY(index));
                             endGlide(event.getY(index) > -getHeight() && trail.length() <= 128);
@@ -1653,7 +1901,7 @@ public final class KeyboardPanel extends LinearLayout {
             String insertion = upper ? value.toUpperCase(Locale.ROOT) : value;
             TextView option = text(insertion, 24, foregroundColor);
             option.setContentDescription(insertion);
-            clickable(option, () -> { closePopup(); insertText(insertion); });
+            clickable(option, AudioManager.FX_KEYPRESS_STANDARD, () -> { closePopup(); insertText(insertion); });
             row.addView(option, new LayoutParams(optionWidth, dp(44)));
         }
         alternateAnchor = anchor;
@@ -1687,6 +1935,7 @@ public final class KeyboardPanel extends LinearLayout {
             TextView previous = (TextView) alternateOptions.getChildAt(alternateIndex);
             previous.setTextColor(foregroundColor);
             previous.setBackground(null);
+            listener.onSelectionStep();
         }
         alternateIndex = index;
         TextView selected = (TextView) alternateOptions.getChildAt(index);
@@ -1779,6 +2028,7 @@ public final class KeyboardPanel extends LinearLayout {
     }
 
     @Override protected void onDetachedFromWindow() {
+        handler.removeCallbacks(expireClipboard);
         cancelTouches();
         closePopup();
         super.onDetachedFromWindow();
@@ -1847,15 +2097,45 @@ public final class KeyboardPanel extends LinearLayout {
     }
 
     private void clickable(View view, Runnable action) {
+        clickable(view, SILENT_CONTROL, action);
+    }
+
+    private void clickable(View view, int sound, Runnable action) {
         view.setClickable(true);
         view.setFocusable(true);
         view.setSoundEffectsEnabled(false);
-        view.setOnClickListener(v -> action.run());
+        view.setOnClickListener(v -> {
+            if (completingPress) {
+                action.run();
+                return;
+            }
+            // Native lists deliver clicks after scroll arbitration. Accessibility also enters here.
+            listener.onKeyPress(sound);
+            completingPress = true;
+            try { action.run(); }
+            finally { completingPress = false; }
+        });
         view.setAccessibilityDelegate(new AccessibilityDelegate() {
             @Override public void onInitializeAccessibilityNodeInfo(View host,
                     AccessibilityNodeInfo info) {
                 super.onInitializeAccessibilityNodeInfo(host, info);
                 info.setClassName(Button.class.getName());
+            }
+        });
+    }
+
+    private void longClickable(View view, View.OnLongClickListener action) {
+        // Route the hold through the keyboard preference, including when vibration is off.
+        view.setHapticFeedbackEnabled(false);
+        view.setOnLongClickListener(v -> {
+            boolean previous = completingPress;
+            completingPress = true;
+            try {
+                boolean handled = action.onLongClick(v);
+                if (handled) listener.onKeyHold();
+                return handled;
+            } finally {
+                completingPress = previous;
             }
         });
     }
@@ -1869,14 +2149,20 @@ public final class KeyboardPanel extends LinearLayout {
         KeyboardIcon key = new KeyboardIcon(getContext(), icon, foregroundColor);
         key.setContentDescription(description);
         key.setBackground(background(backgroundColor, 22));
-        clickable(key, action);
+        int sound = switch (icon) {
+            case SHIFT -> AudioManager.FX_KEYPRESS_STANDARD;
+            case BACKSPACE -> AudioManager.FX_KEYPRESS_DELETE;
+            case ENTER, SEARCH, SEND, DONE -> AudioManager.FX_KEYPRESS_RETURN;
+            default -> SILENT_CONTROL;
+        };
+        clickable(key, sound, action);
+        bindTouch(key, null, sound, false);
         return key;
     }
 
     private KeyboardIcon iconKey(Kind icon, String description, Runnable action) {
         KeyboardIcon key = icon(icon, description, action);
         key.setBackground(keyBackground(functionColor, 6));
-        touch(key, null);
         return key;
     }
 

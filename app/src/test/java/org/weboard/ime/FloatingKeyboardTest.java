@@ -13,6 +13,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 import org.weboard.ime.ui.KeyboardPanel;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.*;
 
@@ -23,7 +24,8 @@ public class FloatingKeyboardTest {
     @Test public void dragMovesTheOnlyTouchableRegionAndDockRestoresHeight() {
         Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         KeyboardPanel panel = new KeyboardPanel(activity, new WeboardService());
-        FloatingKeyboard host = new FloatingKeyboard(panel);
+        AtomicInteger pulses = new AtomicInteger();
+        FloatingKeyboard host = new FloatingKeyboard(panel, pulses::incrementAndGet);
         activity.setContentView(host);
         layout(host);
         int docked = host.getMeasuredHeight();
@@ -48,8 +50,10 @@ public class FloatingKeyboardTest {
         layout(host);
         host.applyInsets(insets);
         assertEquals(top - 100, insets.touchableRegion.getBounds().top);
+        assertEquals(1, pulses.get());
 
         assertTrue(handle.performClick());
+        assertEquals(2, pulses.get());
         layout(host);
         assertFalse(host.isFloating());
         assertEquals(docked, host.getHeight());

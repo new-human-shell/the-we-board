@@ -53,15 +53,18 @@ and a 150 ms hold. Swipe Space to move the cursor. Hold comma for emoji. Tap
 with two thumbs in order and lift in either order. Change feedback and layout
 in **Preferences**.
 
-Keyboard vibration follows the system by default. A custom strength uses the
-phone’s click primitive where available and a duration in milliseconds elsewhere.
-The system tick can include a release after a hold longer than 200 ms.
+Keyboard vibration follows Android’s keyboard settings on supported devices.
+Elsewhere, choose the system tick or set a duration in milliseconds.
+Keys and toolbar controls, including Settings, give feedback on contact. Scrollable
+items give feedback when selected. A recognized hold gives a second pulse, and
+sliding across alternate characters or moving the cursor with Space gives lighter
+ticks. Turn these off together under **Preferences → Keyboard vibration**.
 
 Tap the four squares for more tools. Swipe the tools or tap a dot to change
 pages. The pencil edits the toolbar. Move the floating keyboard by its handle
 and tap the handle to dock. Select text before using the writing tools or
-signboard. Use Clipboard to paste or explicitly pin one clip. Remove it in
-**Clipboard**. Password fields suppress previews, conversion and prediction.
+signboard. Open **Clipboard** to paste, pin or manage copied text. Password
+fields suppress previews, conversion and prediction.
 
 Writing tools change the case or spacing
 of selected text. Translate opens Google Translate without sending editor text.
@@ -240,3 +243,12 @@ editor to check haptics, display response, and overlapping taps.
 A tool can include a JavaScript function body in a `plugin` block. It gets a copy of its own saved data and the current event. It returns rows for the app to draw. Running code in a short-lived worker keeps it away from the page, Android bridge and account credentials. The app checks the first view before saving. Bad code leaves the old tool in place. Changes to app settings go through the app's own checks.
 
 Choose a tool's location button to request approximate location, or its file button to pick a text file to read or save. Sharing opens the system chooser. Only use tools you trust with the data you give them. Use history to restore older tools. Restoring a tool cannot take back a file sent or saved outside the app. Adding a new Android capability that the app does not yet expose requires a new build.
+
+
+### Clipboard
+
+Open **Clipboard** on the keyboard toolbar to paste or pin the current clip. Turn on **Clipboard history** to keep recent clips for one hour. Tap a card to paste, or swipe the suggestion strip for individual pieces of copied text such as an address, phone number or URL. Hold a card to pin, unpin, edit text or delete. Use **Select** to change several clips together. Pinned clips stay until removed, including the text pinned in a previous installation.
+
+History holds up to 40 recent clips and up to 12 copied images across recent and pinned items. Each saved image can be up to 4 MiB. Tap an image to paste it into a field that accepts its format. Only images copied to Android’s clipboard are imported.
+
+Settings → Clipboard controls history and the recent-copy suggestion separately. Turning history off clears recent clips and keeps pins. The keyboard skips history in password fields, incognito mode and editors that request no learning, and excludes clips marked sensitive by their source app.

@@ -15,6 +15,7 @@ import android.widget.TextView;
 import org.weboard.ime.SettingsIcon.Kind;
 import app.optagent.AgentActivity;
 import org.weboard.ime.data.KeyboardTools;
+import org.weboard.ime.data.ClipboardHistory;
 import org.weboard.ime.data.ImePreferences;
 import org.weboard.ime.data.Layouts;
 
@@ -302,12 +303,14 @@ final class KeyboardSettings {
     }
 
     private void showClipboard(LinearLayout content) {
-        views.group(content, toggle("Clipboard", "Paste or pin text from the clipboard", "clipboard_enabled", true),
+        views.group(content, toggle("Clipboard", "Paste or pin copied text", "clipboard_enabled", true),
+                toggle("Clipboard history", "Keep recent text for one hour. Pinned clips stay until removed.", ClipboardHistory.ENABLED, false),
+                toggle("Show recent clip in suggestions", "Offer recently copied text while clipboard history is on", "clipboard_suggestions", true),
                 views.preferenceRow("Remove pinned text", null, null, () ->
                         new AlertDialog.Builder(activity).setTitle("Remove pinned text?")
                                 .setNegativeButton("Cancel", null)
                                 .setPositiveButton("Remove", (dialog, which) ->
-                                        preferences.shared().edit().remove("pinned_clip").apply()).show()));
+                                        new ClipboardHistory(activity).clear(true, System.currentTimeMillis())).show()));
     }
 
     private void showWeBoard(LinearLayout content) {
@@ -368,6 +371,11 @@ final class KeyboardSettings {
         control.setChecked(preferences.bool(key, fallback));
         switches.add(control);
         control.setOnCheckedChangeListener((button, checked) -> {
+            if (ClipboardHistory.ENABLED.equals(key) || "clipboard_enabled".equals(key)) {
+                ClipboardHistory history = new ClipboardHistory(activity);
+                if (checked) history.ignoreThrough(System.currentTimeMillis());
+                else history.clear(false, System.currentTimeMillis());
+            }
             SharedPreferences.Editor editor = preferences.shared().edit().putBoolean(key, checked);
             if (checked && ("emoji_key".equals(key) || "language_switch_key".equals(key))) {
                 String other = "emoji_key".equals(key) ? "language_switch_key" : "emoji_key";
