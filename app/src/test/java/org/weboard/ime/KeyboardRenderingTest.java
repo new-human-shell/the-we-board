@@ -243,12 +243,14 @@ public class KeyboardRenderingTest {
         panel.setCandidates("woman", candidates);
         assertEquals(4, mappings.size());
         assertNotNull(findDescription(panel, "Expand all " + candidates.size() + " suggestions"));
-        assertNotNull(findDescriptionStartingWith(panel, "𒃲𒊩, woman"));
-        List<String> labels = new ArrayList<>(List.of("?123", "English", ",", ".", "女", "𒊩", "𒃲𒊩"));
+        assertTrue(candidates.get(0).word && candidates.get(1).word);
+        List<String> labels = new ArrayList<>(List.of("?123", "English", ",", ".",
+                candidates.get(0).output, candidates.get(1).output, "女"));
         for (char letter : "abcdefghijklmnopqrstuvwxyz".toCharArray()) labels.add(String.valueOf(letter));
         render(panel, filename, labels.toArray(String[]::new));
-        assertEquals("Two-sign suggestions fit in the strip", 0,
-                findText(panel, "𒃲𒊩").getLayout().getEllipsisCount(0));
+        assertTrue(findDescription(panel, "Expand all " + candidates.size() + " suggestions").performClick());
+        assertTrue(panel.isExpanded());
+        assertNotNull(findDescriptionStartingWith(panel, "𒃲𒊩, woman"));
         activity.finish();
     }
 

@@ -203,14 +203,16 @@ public class CompositionTest {
 
     @Test public void candidateReplacesReadingAndInsertsWholeSequence() throws Exception {
         type("woma");
-        List<String> signsInStrip = List.of("女", "𒊩", "𒃲𒊩");
-        assertEquals(signsInStrip, candidates().stream().limit(3).map(c -> c.output).toList());
+        List<String> signsInOrder = List.of("女", "𒊩", "𒃲𒊩", "𓁐");
+        List<Candidate> prefix = candidates();
+        assertEquals("woman", prefix.get(0).output);
+        assertTrue(prefix.get(1).word);
+        assertEquals(signsInOrder.subList(0, 3), prefix.stream().filter(c -> !c.word).limit(3).map(c -> c.output).toList());
         type("n");
         assertEquals("woman", text());
         List<Candidate> found = candidates();
-        assertEquals(signsInStrip, found.stream().limit(3).map(c -> c.output).toList());
-        assertEquals("𓁐", found.get(3).output);
-        assertTrue(found.get(4).word);
+        assertTrue(found.get(0).word && found.get(1).word);
+        assertEquals(signsInOrder, found.stream().skip(2).limit(4).map(c -> c.output).toList());
         Candidate signs = found.stream().filter(c -> c.output.equals("𒃲𒊩")).findFirst().orElseThrow();
         ime.onCandidate(signs);
         assertEquals("𒃲𒊩", text());
@@ -240,7 +242,7 @@ public class CompositionTest {
     @Test public void leavingANonmatchingPhraseStartsANewKeyword() throws Exception {
         type("wild sky");
         assertEquals("wild sky", text());
-        ime.onCandidate(candidates().get(0));
+        ime.onCandidate(candidates().stream().filter(c -> c.output.equals("𒀭")).findFirst().orElseThrow());
         assertEquals("wild 𒀭", text());
     }
 
@@ -273,7 +275,7 @@ public class CompositionTest {
 
     @Test public void spaceKeepsCommonEnglishWordsLiteralByDefault() throws Exception {
         type("king");
-        assertEquals("𒈗", candidates().get(0).output);
+        assertTrue(candidates().stream().anyMatch(c -> c.output.equals("𒈗")));
         ime.onSpace();
         type("woman");
         assertTrue(candidates().stream().anyMatch(candidate -> candidate.output.equals("𓁐")));
@@ -284,7 +286,7 @@ public class CompositionTest {
     @Test public void liveLanguageSettingsAffectTapsAndSpaceAcceptance() throws Exception {
         type("ren");
         List<Candidate> found = candidates();
-        assertEquals("人", found.get(0).output);
+        assertEquals("人", found.stream().filter(c -> !c.word).findFirst().orElseThrow().output);
         assertTrue(found.stream().noneMatch(candidate -> candidate.output.equals("𒈗")));
         long cuneiform = SuggestionLanguages.pair(Input.PINYIN, Output.CUNEIFORM);
         preferences.toggleLanguagePairs(cuneiform);
@@ -303,7 +305,7 @@ public class CompositionTest {
 
     @Test public void backspaceNeverSplitsCuneiformSurrogatesOrSelection() throws Exception {
         type("lugal");
-        ime.onCandidate(candidates().get(0));
+        ime.onCandidate(candidates().stream().filter(c -> c.output.equals("𒈗")).findFirst().orElseThrow());
         ime.onBackspace();
         assertEquals("", text());
         type("𒈗");
@@ -391,8 +393,9 @@ public class CompositionTest {
     @Test public void correctionsPunctuationAndUndoWorkWithMappings() throws Exception {
         type("Teh");
         List<Candidate> choices = candidates();
-        assertEquals("扌", choices.get(0).output); // prefix of "tehen"
-        assertTrue(choices.stream().anyMatch(c -> c.word && c.exact && c.output.equals("The")));
+        assertEquals("The", choices.get(0).output);
+        assertTrue(choices.get(0).exact && choices.get(1).word);
+        assertTrue(choices.stream().anyMatch(c -> c.output.equals("扌")));
         ime.onSpace();
         assertEquals("The ", text());
         ime.onBackspace();
@@ -449,8 +452,8 @@ public class CompositionTest {
         drain();
         type("teh");
         List<Candidate> choices = candidates();
-        assertEquals("my custom phrase", choices.get(0).output);
-        assertTrue(choices.stream().anyMatch(c -> c.word && c.output.equals("the")));
+        assertEquals("the", choices.get(0).output);
+        assertEquals("my custom phrase", choices.get(2).output);
         ime.onSpace();
         assertEquals("teh ", text());
         enableSpaceConversion();

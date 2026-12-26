@@ -25,6 +25,12 @@ The source corpora are `eng_web_2014_1M`, `heb_newscrawl_2011_1M`,
 pairs, adds conversational examples and retains up to eight successors per
 word. [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/).
 
+The English (US) list in `typing/en-US.tsv.gzip` also uses Hermit Dave's
+[50,000 English dialogue frequencies](https://github.com/hermitdave/FrequencyWords/blob/525f9b560de45753a5ea01069454e72e9aa541c6/content/2018/en/en_50k.txt),
+derived from OpenSubtitles 2018. We Board blends logarithmic dialogue counts
+with LatinIME weights for matching spellings. This adapted data is distributed
+under [Creative Commons Attribution-ShareAlike 4.0](FrequencyWords-CC-BY-SA-4.0.txt).
+
 The Telugu list in `typing/te-IN.tsv.gzip` adapts
 [FrequencyWords](https://github.com/hermitdave/FrequencyWords/blob/525f9b560de45753a5ea01069454e72e9aa541c6/content/2018/te/te_full.txt)
 by Hermit Dave, from [OpenSubtitles 2018](https://opus.nlpl.eu/OpenSubtitles2018.php).

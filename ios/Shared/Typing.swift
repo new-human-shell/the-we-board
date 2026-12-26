@@ -2,11 +2,14 @@ import Foundation
 
 enum Typing {
     static func word(before: String, after: String) -> String? {
-        // Work only on whole English words. Avoid changing identifiers, addresses,
-        // numbers, or the first half of a word after the cursor moves.
+        // Limit replacements to whole English words, including contractions.
         guard after.first.map({ $0.isWhitespace || ".,!?:;)]}".contains($0) }) ?? true else { return nil }
-        let word = String(before.reversed().prefix { $0.isASCII && $0.isLetter }.reversed())
-        guard (1...32).contains(word.count) else { return nil }
+        let word = String(before.reversed().prefix {
+            ($0.isASCII && $0.isLetter) || $0 == "'" || $0 == "’"
+        }.reversed())
+        guard (1...32).contains(word.count), word.first?.isLetter == true,
+            word.last?.isLetter == true
+        else { return nil }
         if let previous = before.dropLast(word.count).last,
             !previous.isWhitespace && !"([{\"“".contains(previous)
         {
@@ -22,38 +25,92 @@ enum Typing {
         return previous.map { $0.isNewline || ".!?".contains($0) } ?? true
     }
 
+    private static func matchCase(_ candidate: String, to word: String) -> String {
+        if word.count > 1 && word == word.uppercased() { return candidate.uppercased() }
+        if word.first?.isUppercase == true { return candidate.prefix(1).uppercased() + candidate.dropFirst() }
+        return candidate
+    }
+
     static func replacement(for word: String, guesses: [String]) -> String? {
+        if word == "i" { return "I" }
         guard word.count >= 3, word.dropFirst() == word.dropFirst().lowercased(),
-            let guess = guesses.first, guess.allSatisfy({ $0.isASCII && ($0.isLetter || $0 == "'") }),
-            oneEdit(Array(word.lowercased()), Array(guess.lowercased()))
+            let guess = guesses.first, (1...34).contains(guess.count),
+            guess.allSatisfy({ ($0.isASCII && $0.isLetter) || $0 == "'" || $0 == "’" })
         else { return nil }
-        return word.first?.isUppercase == true ? guess.prefix(1).uppercased() + guess.dropFirst() : guess
+        let distance = editDistance(word, guess)
+        guard distance > 0 && distance <= (word.count >= 6 ? 2 : 1) else { return nil }
+        return matchCase(guess, to: word)
     }
 
-    private static func oneEdit(_ a: [Character], _ b: [Character]) -> Bool {
-        if a.count > b.count { return oneEdit(b, a) }
-        guard b.count - a.count <= 1 else { return false }
-        let i = a.indices.first { a[$0] != b[$0] } ?? a.count
-        if a.count < b.count { return a[i...] == b[(i + 1)...] }
-        guard i < a.count else { return false }
-        if a[(i + 1)...] == b[(i + 1)...] { return true }
-        return i + 1 < a.count && a[i] == b[i + 1] && a[i + 1] == b[i]
-            && a[(i + 2)...] == b[(i + 2)...]
+    // Adjacent transpositions count as one mistap. Only the system checker's
+    // most probable guess is considered for automatic replacement.
+    private static func editDistance(_ first: String, _ second: String) -> Int {
+        let a = Array(first.lowercased()), b = Array(second.lowercased())
+        var previous = Array(0...b.count)
+        var older = previous
+        for (i, letter) in a.enumerated() {
+            var row = [i + 1]
+            for (j, other) in b.enumerated() {
+                var cost = min(previous[j] + (letter == other ? 0 : 1), previous[j + 1] + 1, row[j] + 1)
+                if i > 0 && j > 0 && letter == b[j - 1] && a[i - 1] == other {
+                    cost = min(cost, older[j - 1] + 1)
+                }
+                row.append(cost)
+            }
+            older = previous
+            previous = row
+        }
+        return previous[b.count]
     }
 
-    static func suggestions(
-        word: String, guesses: [String], completions: [String],
-        shortcuts: [String]
-    ) -> [String] {
-        var items = [String]()
-        for item in guesses + completions where item.lowercased() != word.lowercased() {
-            if !items.contains(item) { items.append(item) }
-            if items.count == (shortcuts.isEmpty ? 3 : 2) { break }
+    struct Suggestions {
+        let items: [String]
+        let standard: Set<String>
+
+        func shouldAddSpace(afterAccepting title: String, following: String?) -> Bool {
+            standard.contains(title) && (following?.isEmpty ?? true) && title.last?.isWhitespace == false
         }
-        for shortcut in shortcuts where !items.contains(shortcut) {
-            items.append(shortcut)
-            if items.count == 3 { break }
+    }
+
+    struct InsertedSpace {
+        let document: UUID
+        let suffix: String
+
+        func canReplace(with punctuation: String, in id: UUID, before: String?, after: String?) -> Bool {
+            [".", ",", "!", "?", ";", ":"].contains(punctuation) && id == document &&
+                before?.hasSuffix(suffix) == true && (after?.isEmpty ?? true)
         }
-        return items
+    }
+
+    static func suggestions(word: String, known: Bool, guesses: [String], completions: [String], shortcuts: [String]) -> Suggestions {
+        let close = replacement(for: word, guesses: guesses).map { [$0] } ?? []
+        var standard = [String]()
+        var seen = Set<String>()
+        // Keep a likely correction and an actual completion reachable together.
+        for item in close + completions + guesses where !item.isEmpty {
+            let display = matchCase(item, to: word)
+            if display != word && seen.insert(display.lowercased()).inserted { standard.append(display) }
+        }
+        if known && close.isEmpty && (word.count > 1 || ["a", "i"].contains(word.lowercased())) {
+            standard.removeAll { $0.lowercased() == word.lowercased() }
+            // A short word like "he" often starts a longer one.
+            standard.insert(word, at: word.count <= 2 ? min(1, standard.count) : 0)
+        }
+        // Preserve case-sensitive custom outputs. They can intentionally differ
+        // only in case or expand into phrases and other writing systems.
+        var outputs = Set(standard)
+        let custom = shortcuts.filter { !$0.isEmpty && outputs.insert($0).inserted }
+        return Suggestions(items: Array(standard.prefix(2)) + custom + Array(standard.dropFirst(2)), standard: Set(standard))
+    }
+
+    static func bundledShortcuts(_ source: String) -> [String: [String]] {
+        var result = [String: [String]]()
+        for line in source.split(whereSeparator: \.isNewline) where line.first != "#" {
+            let parts = line.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false)
+            guard parts.count >= 2, !parts[0].isEmpty, !parts[1].isEmpty else { continue }
+            let key = parts[0].lowercased()
+            result[key, default: []].append(String(parts[1]))
+        }
+        return result
     }
 }

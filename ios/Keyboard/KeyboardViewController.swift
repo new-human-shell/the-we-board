@@ -1,6 +1,6 @@
 import UIKit
 
-final class KeyboardViewController: UIInputViewController {
+final class KeyboardViewController: UIInputViewController, UITableViewDataSource, UITableViewDelegate {
     private var settings = Settings()
     private var layer = KeyboardLayer()
     private var literals = [UIButton: String]()
@@ -12,13 +12,20 @@ final class KeyboardViewController: UIInputViewController {
                        blue: CGFloat(value & 255) / 255, alpha: 1)
     }
     private var personal = [String: [String]]()
-    private var shortcuts = [String: String]()
+    private var shortcuts = [String: [String]]()
+    private var bundled = [String: [String]]()
     private var generation = 0
     private let checker = UITextChecker()
     private let feedback = UIImpactFeedbackGenerator(style: .light)
     private let rows = UIStackView()
     private var height: NSLayoutConstraint!
     private var candidates = [UIButton]()
+    private var moreButton: UIButton?
+    private let allSuggestions = UITableView(frame: .zero, style: .plain)
+    private var suggestions = Typing.Suggestions(items: [], standard: [])
+    private var items: [String] { suggestions.items }
+    private var insertedSpace: Typing.InsertedSpace?
+    private var keepLiteral: (id: UUID, word: String)?
     private var letters = [UIButton]()
     private var shift: UIButton?
     private var symbols = false
@@ -38,6 +45,23 @@ final class KeyboardViewController: UIInputViewController {
         rows.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(rows)
         height = view.heightAnchor.constraint(equalToConstant: 254)
+        allSuggestions.dataSource = self
+        allSuggestions.delegate = self
+        allSuggestions.rowHeight = 44
+        allSuggestions.register(UITableViewCell.self, forCellReuseIdentifier: "candidate")
+        allSuggestions.translatesAutoresizingMaskIntoConstraints = false
+        allSuggestions.isHidden = true
+        // Parse the same vocabulary shipped by the Android keyboard once, off the typing path.
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let url = Bundle.main.url(forResource: "dictionary", withExtension: "txt"),
+                let text = try? String(contentsOf: url, encoding: .utf8) else { return }
+            let words = Typing.bundledShortcuts(text)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.bundled = words
+                if self.viewIfLoaded?.window != nil { self.updateStrip() }
+            }
+        }
         height.priority = .defaultHigh
         NSLayoutConstraint.activate([
             height, rows.topAnchor.constraint(equalTo: view.topAnchor, constant: 4),
@@ -67,7 +91,7 @@ final class KeyboardViewController: UIInputViewController {
             guard let self, self.generation == current else { return }
             // Only use explicit replacement pairs. Ignore unpaired names and words.
             for entry in lexicon.entries where entry.userInput != entry.documentText {
-                self.shortcuts[entry.userInput.lowercased()] = entry.documentText
+                self.shortcuts[entry.userInput.lowercased(), default: []].append(entry.documentText)
             }
             self.updateStrip()
         }
@@ -78,6 +102,8 @@ final class KeyboardViewController: UIInputViewController {
         generation += 1
         pending?.cancel()
         shortcuts.removeAll()
+        insertedSpace = nil
+        keepLiteral = nil
         clearStrip()
         undo = nil
         lastSpace = nil
@@ -87,6 +113,8 @@ final class KeyboardViewController: UIInputViewController {
         super.textWillChange(textInput)
         pending?.cancel()
         clearStrip()
+        insertedSpace = nil
+        keepLiteral = nil
         undo = nil
         lastSpace = nil
     }
@@ -113,6 +141,8 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func buildRows() {
+        allSuggestions.removeFromSuperview()
+        moreButton = nil
         for row in rows.arrangedSubviews { row.removeFromSuperview() }
         literals.removeAll()
         customRowViews.removeAll()
@@ -126,7 +156,24 @@ final class KeyboardViewController: UIInputViewController {
                 button.backgroundColor = .clear
                 return button
             }
-            addRow(candidates)
+            let more = makeKey("", action: #selector(toggleCandidates))
+            more.backgroundColor = .clear
+            let row = addRow(candidates + [more])
+            row.distribution = .fill
+            let width = more.widthAnchor.constraint(equalToConstant: 44)
+            width.priority = UILayoutPriority(999)
+            width.isActive = true
+            for button in candidates.dropFirst() {
+                button.widthAnchor.constraint(equalTo: candidates[0].widthAnchor).isActive = true
+            }
+            moreButton = more
+            view.addSubview(allSuggestions)
+            NSLayoutConstraint.activate([
+                allSuggestions.topAnchor.constraint(equalTo: row.bottomAnchor, constant: 3),
+                allSuggestions.leadingAnchor.constraint(equalTo: rows.leadingAnchor),
+                allSuggestions.trailingAnchor.constraint(equalTo: rows.trailingAnchor),
+                allSuggestions.bottomAnchor.constraint(equalTo: rows.bottomAnchor),
+            ])
         }
         if !symbols {
             if let symbols = layer.symbols, !symbols.isEmpty {
@@ -193,6 +240,7 @@ final class KeyboardViewController: UIInputViewController {
 
     @objc private func insertLiteral(_ sender: UIButton) {
         guard prose, let text = literals[sender] else { return }
+        insertedSpace = nil
         textDocumentProxy.insertText(text)
         undo = nil; lastSpace = nil
         refresh()
@@ -284,7 +332,7 @@ final class KeyboardViewController: UIInputViewController {
     private func refresh() {
         updateCustomVisibility()
         let proxy = textDocumentProxy
-        let before = proxy.documentContextBeforeInput ?? ""
+        let before = prose ? (proxy.documentContextBeforeInput ?? "") : ""
         let mode = proxy.autocapitalizationType ?? .sentences
         let capital =
             mode == .allCharacters || (mode == .words && (before.last?.isWhitespace ?? true))
@@ -299,16 +347,28 @@ final class KeyboardViewController: UIInputViewController {
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(45), execute: work)
     }
 
-    private func guesses(_ word: String) -> [String] {
-        let range = NSRange(location: 0, length: word.utf16.count)
-        let marked = checker.rangeOfMisspelledWord(
-            in: word, range: range, startingAt: 0, wrap: false, language: "en_US")
-        guard marked == range else { return [] }
-        return checker.guesses(forWordRange: range, in: word, language: "en_US") ?? []
+    // Give UITextChecker the preceding text when available. Its ranges
+    // are UTF-16 offsets, including when an emoji precedes the active word.
+    private func checkerInput(_ word: String) -> (text: String, range: NSRange) {
+        let text = String((textDocumentProxy.documentContextBeforeInput ?? word).suffix(160))
+        guard text.hasSuffix(word) else { return (word, NSRange(location: 0, length: word.utf16.count)) }
+        return (text, NSRange(location: text.utf16.count - word.utf16.count, length: word.utf16.count))
+    }
+
+    private func spelling(_ input: (text: String, range: NSRange)) -> (known: Bool, guesses: [String]) {
+        let marked = checker.rangeOfMisspelledWord(in: input.text, range: input.range,
+            startingAt: input.range.location, wrap: false, language: "en_US")
+        guard marked == input.range else { return (marked.location == NSNotFound, []) }
+        return (false, checker.guesses(forWordRange: input.range, in: input.text, language: "en_US") ?? [])
     }
 
     private func clearStrip() {
         offered = nil
+        suggestions = Typing.Suggestions(items: [], standard: [])
+        if !allSuggestions.isHidden { allSuggestions.reloadData() }
+        allSuggestions.isHidden = true
+        moreButton?.isEnabled = false
+        moreButton?.isHidden = true
         for button in candidates {
             button.setTitle(nil, for: .normal)
             button.isEnabled = false
@@ -318,16 +378,57 @@ final class KeyboardViewController: UIInputViewController {
     private func updateStrip() {
         clearStrip()
         guard !candidates.isEmpty, let word else { return }
-        let range = NSRange(location: 0, length: word.utf16.count)
-        let completions = checker.completions(forPartialWordRange: range, in: word, language: "en_US") ?? []
-        var matches = personal[word.lowercased()] ?? []
-        if let shortcut = shortcuts[word.lowercased()] { matches.append(shortcut) }
-        let items = Typing.suggestions(word: word, guesses: guesses(word), completions: completions, shortcuts: matches)
+        let input = checkerInput(word)
+        let completions = checker.completions(forPartialWordRange: input.range, in: input.text, language: "en_US") ?? []
+        let key = word.lowercased()
+        let matches = (personal[key] ?? []) + (shortcuts[key] ?? []) + (bundled[key] ?? [])
+        let checked = spelling(input)
+        suggestions = Typing.suggestions(word: word, known: checked.known, guesses: checked.guesses,
+            completions: completions, shortcuts: matches)
         offered = (textDocumentProxy.documentIdentifier, word)
         for (button, title) in zip(candidates, items) {
             button.setTitle(title, for: .normal)
             button.isEnabled = true
         }
+        if items.count > candidates.count {
+            moreButton?.isHidden = false
+            moreButton?.isEnabled = true
+            updateDisclosure()
+        }
+    }
+
+    private func updateDisclosure() {
+        let open = !allSuggestions.isHidden
+        moreButton?.setImage(UIImage(systemName: open ? "chevron.up" : "chevron.down"), for: .normal)
+        moreButton?.accessibilityLabel = open ? "Close suggestions" : "More suggestions"
+    }
+
+    @objc private func toggleCandidates() {
+        guard let offered, offered.id == textDocumentProxy.documentIdentifier, word == offered.word else {
+            clearStrip()
+            return
+        }
+        allSuggestions.isHidden.toggle()
+        if !allSuggestions.isHidden {
+            allSuggestions.reloadData()
+            allSuggestions.setContentOffset(.zero, animated: false)
+        }
+        updateDisclosure()
+    }
+
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { items.count }
+
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "candidate", for: indexPath)
+        var content = cell.defaultContentConfiguration()
+        content.text = items[indexPath.row]
+        cell.contentConfiguration = content
+        return cell
+    }
+
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        guard items.indices.contains(indexPath.row) else { return }
+        accept(items[indexPath.row])
     }
 
     private func replace(_ old: String, with new: String) {
@@ -336,22 +437,40 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     @objc private func choose(_ key: UIButton) {
-        guard let offered, let title = key.currentTitle, offered.id == textDocumentProxy.documentIdentifier,
-            word == offered.word
+        if let title = key.currentTitle { accept(title) }
+    }
+
+    private func accept(_ title: String) {
+        let proxy = textDocumentProxy
+        guard let offered, offered.id == proxy.documentIdentifier, word == offered.word,
+            let before = proxy.documentContextBeforeInput, before.hasSuffix(offered.word)
         else { return }
         undo = nil
         lastSpace = nil
-        replace(offered.word, with: title)
+        insertedSpace = nil
+        if suggestions.shouldAddSpace(afterAccepting: title, following: proxy.documentContextAfterInput) {
+            let output = title + " "
+            let suffix = String((before.dropLast(offered.word.count) + output).suffix(48))
+            replace(offered.word, with: output)
+            insertedSpace = Typing.InsertedSpace(document: offered.id, suffix: suffix)
+            keepLiteral = nil
+        } else {
+            replace(offered.word, with: title)
+            keepLiteral = (offered.id, title)
+        }
         refresh()
     }
 
     @objc private func backspace() {
+        insertedSpace = nil
         let proxy = textDocumentProxy
         if let undo, prose, undo.id == proxy.documentIdentifier,
             proxy.documentContextBeforeInput?.hasSuffix(undo.text) == true
         {
             replace(undo.text, with: undo.original)
+            keepLiteral = (undo.id, undo.original)
         } else {
+            keepLiteral = nil
             proxy.deleteBackward()
         }
         undo = nil
@@ -365,9 +484,17 @@ final class KeyboardViewController: UIInputViewController {
         let proxy = textDocumentProxy
         let now = ProcessInfo.processInfo.systemUptime
         let previousSpace = lastSpace
+        let space = insertedSpace
+        insertedSpace = nil
+        let literal = keepLiteral
+        keepLiteral = nil
         undo = nil
         lastSpace = nil
-        if input == " ", settings[.doubleSpace], let previousSpace, now - previousSpace < 0.65, prose,
+        if prose, let space, space.canReplace(with: input, in: proxy.documentIdentifier,
+            before: proxy.documentContextBeforeInput, after: proxy.documentContextAfterInput)
+        {
+            replace(" ", with: input)
+        } else if input == " ", settings[.doubleSpace], let previousSpace, now - previousSpace < 0.65, prose,
             let before = proxy.documentContextBeforeInput, before.last == " ",
             let previous = before.dropLast().last, previous.isLetter || previous.isNumber
         {
@@ -375,7 +502,9 @@ final class KeyboardViewController: UIInputViewController {
             undo = (proxy.documentIdentifier, ". ", " ")
         } else if settings[.correction], " .,!?;:\n".contains(input), let word,
             personal[word.lowercased()] == nil, shortcuts[word.lowercased()] == nil,
-            let corrected = Typing.replacement(for: word, guesses: guesses(word))
+            (word == "i" || bundled[word.lowercased()] == nil),
+            !(literal?.id == proxy.documentIdentifier && literal?.word == word),
+            let corrected = Typing.replacement(for: word, guesses: spelling(checkerInput(word)).guesses)
         {
             replace(word, with: corrected + input)
             undo = (proxy.documentIdentifier, corrected + input, word)

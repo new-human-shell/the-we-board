@@ -123,12 +123,13 @@ alive during browser approval.
 
 ## We Board suggestions
 
-On English (US), We Board suggestions are on by default. Exact mappings come
-first, then prefix matches fill any open spots in the first three cells.
-English completions follow. To turn mappings off, go to **Settings → We Board →
+On English (US), the first two suggestions show likely English corrections or
+completions when available. The next slot offers the best dictionary mapping.
+Open the chevron for the full list, including every matching script or personal
+shortcut. Within the mappings, exact triggers come before prefix matches. To turn mappings off, go to **Settings → We Board →
 Use We Board suggestions**. Try `nan` for 男,
 `hi` or `nichi` for 日, `munus`, `girl`, or `woman` for 𒊩, or `sar` for 𒊬.
-Tap a suggestion to insert it or open the chevron for every match.
+Tap a suggestion to insert it.
 Exact mappings keep their literal spelling on Space by default. **Typing & candidates →
 Space selects exact matches** turns on conversion with Space. A word suggestion adds
 a space. Punctuation replaces that space. After autocorrection, tap Backspace once to

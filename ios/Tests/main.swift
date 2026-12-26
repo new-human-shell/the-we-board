@@ -60,21 +60,53 @@ precondition(!original[.numbers] && original[.haptics] && original.shortcuts.con
 precondition(Typing.startsSentence("") && Typing.startsSentence("Done! ") && Typing.startsSentence("line\n"))
 precondition(!Typing.startsSentence("abc") && !Typing.startsSentence("two "))
 precondition(Typing.word(before: "the quik", after: " brown") == "quik")
-for bad in ["z_abc", "part2", "@example", "a.com", "don't", "עברית", "🇺🇸"] {
+for bad in ["z_abc", "part2", "@example", "a.com", "can'", "'foo", "עברית", "🇺🇸"] {
     precondition(Typing.word(before: bad, after: "") == nil)
 }
 precondition(Typing.word(before: "midd", after: "le") == nil)
+precondition(Typing.word(before: "🙂 I don’t", after: " mind") == "don’t")
+precondition(Typing.word(before: "it's", after: "") == "it's")
 for (word, guess, correct) in [
     ("Teh", "the", "The"), ("helo", "hello", "hello"), ("donT", "don't", ""),
     ("dont", "don't", "don't"), ("hte", "the", "the"), ("axc", "abc", "abc"),
     ("thenn", "then", "then"), ("AI", "a", ""), ("foo", "bar", ""),
+    ("i", "I", "I"), ("rseturant", "restaurant", "restaurant"), ("xyztant", "restaurant", ""), ("mesasgge", "message", "message"),
     ("json", "jason", "jason"), ("abc", "abc", ""), ("USA", "use", ""),
 ] {
     precondition((Typing.replacement(for: word, guesses: [guess]) ?? "") == correct, "Failed \(word)")
 }
 let strip = Typing.suggestions(
-    word: "girl", guesses: ["girl"], completions: ["girls", "girls", "girly", "girlish"], shortcuts: ["𒊩"])
-precondition(strip == ["girls", "girly", "𒊩"])
+    word: "girl", known: true, guesses: ["girl"], completions: ["girls", "girls", "girly", "girlish"], shortcuts: ["𒊩"])
+precondition(strip.items == ["girl", "girls", "𒊩", "girly", "girlish"])
+let complete = Typing.suggestions(word: "restau", known: false, guesses: ["rescue"], completions: ["restaurant", "restaurants"],
+    shortcuts: ["餐館", "𒈣", "餐館", "café", "CAFÉ"])
+precondition(complete.items == ["restaurant", "restaurants", "餐館", "𒈣", "café", "CAFÉ", "rescue"])
+let typo = Typing.suggestions(word: "Teh", known: false, guesses: ["the", "ten"], completions: ["Tehran"], shortcuts: ["𒈣"])
+precondition(typo.items == ["The", "Tehran", "𒈣", "Ten"])
+precondition(Typing.suggestions(word: "he", known: true, guesses: [], completions: ["hello", "her"],
+    shortcuts: ["他"]).items == ["hello", "he", "他", "her"])
+precondition(Typing.suggestions(word: "hello", known: true, guesses: [], completions: [],
+    shortcuts: ["你好"]).items == ["hello", "你好"])
+let bundledURL = URL(fileURLWithPath: "../app/src/main/assets/dictionary.txt")
+let bundled = Typing.bundledShortcuts(try String(contentsOf: bundledURL, encoding: .utf8))
+precondition(bundled["girl"]?.starts(with: ["𒊩", "女"]) == true)
+let all = Typing.suggestions(word: "girl", known: true, guesses: [], completions: ["girls", "girly"],
+    shortcuts: ["my girl"] + (bundled["girl"] ?? []))
+precondition(all.items.starts(with: ["girl", "girls", "my girl", "𒊩", "女"]) && all.items.contains("𓁐"))
+precondition(Typing.suggestions(word: "nihao", known: false, guesses: [], completions: [], shortcuts: bundled["nihao"] ?? []).items.contains("你好"))
+let pronoun = Typing.suggestions(word: "i", known: true, guesses: [], completions: ["it"], shortcuts: bundled["i"] ?? [])
+precondition(pronoun.items.first == "I")
+precondition(all.shouldAddSpace(afterAccepting: "girls", following: "") && all.shouldAddSpace(afterAccepting: "girl", following: nil))
+for following in [" ", ",", ". next", "more"] { precondition(!all.shouldAddSpace(afterAccepting: "girls", following: following)) }
+precondition(!all.shouldAddSpace(afterAccepting: "my girl", following: "") && !all.shouldAddSpace(afterAccepting: "女", following: ""))
+let document = UUID()
+let space = Typing.InsertedSpace(document: document, suffix: "Hello girls ")
+precondition(space.canReplace(with: ",", in: document, before: "Hello girls ", after: ""))
+precondition(!space.canReplace(with: ",", in: UUID(), before: "Hello girls ", after: ""))
+precondition(!space.canReplace(with: ".", in: document, before: "Other girls ", after: ""))
+precondition(!space.canReplace(with: "!", in: document, before: "Hello girls  ", after: ""))
+precondition(!space.canReplace(with: "?", in: document, before: "Hello girls ", after: "later"))
+precondition(!space.canReplace(with: " ", in: document, before: "Hello girls ", after: ""))
 print("Settings transfer, profiles, private shortcuts and typing tests passed.")
 
 

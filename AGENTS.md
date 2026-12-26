@@ -6,8 +6,9 @@ spacebar cursor movement, and the same performClick path for accessibility.
 Treat private fields as private even during the first frame of a press.
 
 Keep parsing, indexing, and ranking on the dictionary worker. The strip and
-the expanded grid share one immutable result. Exact matches precede completions,
-usage ranks each group, and ties follow dictionary order. Preserve every
+the expanded grid share one immutable result. Reserve the first two positions for ordinary word suggestions when available.
+Within mappings, exact matches precede completions, usage ranks each group,
+and ties follow dictionary order. Preserve every
 eligible output in the expanded grid.
 
 Build with make optimized-apk. Run the full core-test, test and lint suite

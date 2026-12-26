@@ -16,8 +16,8 @@ AOSP = ("https://android.googlesource.com/platform/packages/inputmethods/LatinIM
         "127336e9f29d69607eab55982324b210279ae8c5")
 PAIRS = ("https://raw.githubusercontent.com/synth-inc/predictive-bigrams/"
          "76001baff94965b9cde7e07a4b0f007ead013a1d/data")
-TELUGU = ("https://raw.githubusercontent.com/hermitdave/FrequencyWords/"
-          "525f9b560de45753a5ea01069454e72e9aa541c6/content/2018/te/te_full.txt")
+FREQUENCIES = ("https://raw.githubusercontent.com/hermitdave/FrequencyWords/"
+               "525f9b560de45753a5ea01069454e72e9aa541c6/content/2018")
 
 
 def fetch(name, url):
@@ -38,7 +38,7 @@ def fold(word):
 
 def read_words(tag):
     if tag == 'te-IN':
-        for line in fetch("te.txt", TELUGU).decode().splitlines():
+        for line in fetch("te.txt", FREQUENCIES + "/te/te_full.txt").decode().splitlines():
             word, frequency = line.rsplit(" ", 1)
             if re.fullmatch(r'[ఀ-౿]+', word):
                 yield word, int(50 + 12 * math.log2(int(frequency)))
@@ -52,6 +52,16 @@ def read_words(tag):
         match = re.match(r" word=([\w']+),f=(\d+),", line)
         if match and int(match[2]) >= 26 and match[1].replace("'", "").isalpha():
             yield match[1], int(match[2])
+
+
+def english_dialogue():
+    lines = fetch("en_dialogue.txt", FREQUENCIES + "/en/en_50k.txt").decode().splitlines()
+    return {word: int(count) for word, count in (line.rsplit(" ", 1) for line in lines)}
+
+
+def dialogue_weight(weight, count):
+    # Compress subtitle counts to the same range as the LatinIME frequency weights.
+    return round(0.4 * weight + 0.6 * (15 + 8 * math.log2(count))) if count else weight
 
 
 def build(tag):
@@ -86,10 +96,11 @@ def build(tag):
 
     # Sorted by folded spelling, so exact matches and their completions are neighbours.
     # Preserve display spelling only when different. Empty trailing columns are optional.
+    dialogue = english_dialogue() if tag == 'en-US' else {}
     with (DEST / f'{tag}.tsv.gzip').open("wb") as raw, gzip.GzipFile(fileobj=raw, mode='wb', mtime=0) as output:
         for key, (word, weight) in sorted(words.items()):
             next_words = [words[k][0] for k, _ in pairs[key].most_common(8)] if key in pairs else []
-            fields = [key, str(weight), '' if key == word else word, ' '.join(next_words)]
+            fields = [key, str(dialogue_weight(weight, dialogue.get(key))), '' if key == word else word, ' '.join(next_words)]
             output.write(('\t'.join(fields).rstrip('\t') + '\n').encode())
     print(tag, len(words), 'words')
 

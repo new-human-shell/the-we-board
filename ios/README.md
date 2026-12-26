@@ -6,7 +6,9 @@ On first launch, choose Apple Keyboard, Gboard or Samsung Keyboard, or import an
 
 To enable the keyboard, open **Settings → General → Keyboard → Keyboards → Add New Keyboard → We Board**. Hold the globe to switch. Reopen the keyboard after changing settings.
 
-- Type a word to see English corrections and completions. A space or punctuation accepts a close spelling correction. Backspace immediately to undo it.
+- The first two suggestions prioritize English corrections and completions from the iPhone’s on-device text checker. The third spot can show a personal shortcut or a bundled cross-script match. Tap the chevron to open the full scrollable list. Try `girl` for 𒊩 and 女, or `nihao` for 你好.
+- Tapping an English suggestion adds a space at the end of the field. An immediately typed punctuation mark takes its place. Tapping a shortcut inserts its exact output.
+- Space or punctuation accepts a close spelling correction. Press Backspace immediately to restore your spelling, then type a space to keep it. Personal shortcuts only expand when tapped.
 - Add personal shortcuts in the app, one per line, such as `girl=𒊩`. Use the same keyword again for another option. Turn on **Use iOS text shortcuts** to include available [iOS shortcut pairs](https://developer.apple.com/documentation/uikit/uilexicon). The extension uses these in memory only.
 - Export and import `weboard-settings-v1` JSON between Android and iOS. The shared switches cover auto-capitalization, auto-correction, suggestions, haptics, number row, double-space period and character preview. Import preserves omitted switches and personal shortcuts. It skips unsupported Android options including languages, sound and glide typing.
 - Feedback depends on iOS and the device. The extension uses the [restricted keyboard sandbox](https://developer.apple.com/documentation/uikit/configuring-open-access-for-a-custom-keyboard) and reads settings from its App Group. It does not request Full Access or store typed text.

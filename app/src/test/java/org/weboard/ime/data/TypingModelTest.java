@@ -40,27 +40,27 @@ public class TypingModelTest {
         corrects("youd", "you'd");
         for (String typed : Arrays.asList("h", "hell", "hello", "HELLO", "TEH", "xyz123", "iM", "ds", "well", "were", "shell", "ill", "its", "se7en")) {
             for (Candidate candidate : typing.suggest("en-US", typed, "")) {
-                assertNotEquals(typed, candidate.output);
                 assertFalse(candidate.exact);
             }
         }
     }
 
     @Test public void normalSuggestionsAndEveryMappingShareAnImmutableList() {
-        List<Candidate> words = typing.suggest("en-US", "teh", "");
+        List<Candidate> words = List.of(Candidate.word("teh", "the", true),
+                Candidate.word("teh", "ten", false), Candidate.word("teh", "tech", false));
         List<Candidate> mappings = List.of(new Candidate("teh", "𒀭", "", true),
-                new Candidate("tehn", "ten", "duplicate spelling", false),
+                new Candidate("tehn", "tech", "custom completion", false),
                 new Candidate("tehu", "一", "", false));
         List<Candidate> all = TypingModel.combine(words, mappings);
-        assertEquals(mappings, all.subList(0, 3));
-        assertEquals("the", all.get(3).output);
-        assertEquals(1, all.stream().filter(c -> c.output.equals("ten")).count());
-        assertEquals(mappings, all.stream().filter(c -> !c.word).toList());
+        assertEquals(words.subList(0, 2), all.subList(0, 2));
+        assertEquals(mappings, all.subList(2, all.size()));
         assertThrows(UnsupportedOperationException.class, all::clear);
-        List<Candidate> prefixes = TypingModel.combine(words, mappings.subList(1, 3));
-        assertSame(mappings.get(1), prefixes.get(0));
-        assertSame(mappings.get(2), prefixes.get(1));
-        assertEquals("the", prefixes.get(2).output);
+        assertEquals(List.of(words.get(0), mappings.get(0)),
+                TypingModel.combine(words.subList(0, 1), mappings.subList(0, 1)));
+        Candidate sameLabel = new Candidate("teh", "the", "my mapping", true);
+        List<Candidate> collision = TypingModel.combine(words, List.of(sameLabel));
+        assertSame(words.get(0), collision.get(0));
+        assertSame(sameLabel, collision.get(2));
     }
 
     @Test public void predictsByContextAndSpelling() {

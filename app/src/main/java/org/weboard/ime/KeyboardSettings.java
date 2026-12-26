@@ -280,7 +280,7 @@ final class KeyboardSettings {
 
     private void showWeBoard(LinearLayout content) {
         views.group(content, toggle("Use We Board suggestions",
-                "Show mappings first on English (US). Try sky for 𒀭 or alpha for α.",
+                "Show mappings alongside English suggestions. Try sky for 𒀭 or alpha for α.",
                 ImePreferences.WE_BOARD, preferences.weBoardEnabled()));
         views.section(content, "Mappings");
         views.group(content, link(DICTIONARY, Kind.DICTIONARY, "Search, edit, import and export mappings"),

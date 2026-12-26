@@ -54,10 +54,15 @@ public final class TypingModel {
         if (known) {
             // Supply a missing tonos or an initial capital, keeping the literal available.
             String display = words.display(start++);
-            ranking.offer(display, 300, language.equals("el-GR") || key.length() == 1);
+            boolean english = language.equals("en-US");
+            int weight = words.weight(start - 1);
+            // "hel" occurs as a rare word in the dictionary. Let help and hello beat it.
+            int score = english && weight < 83 ? weight + 20 : 300;
+            ranking.offer(display, score, language.equals("el-GR") || key.length() == 1, english, 10);
         }
+        int suffixCost = language.equals("en-US") && key.length() >= 3 ? 6 : 9;
         for (int i = start; words.hasPrefix(i, key); i++) {
-            int score = words.weight(i) - 9 * (words.length(i) - key.length());
+            int score = words.weight(i) - suffixCost * (words.length(i) - key.length());
             if (ranking.accepts(score)) ranking.offer(words.display(i), score, false);
         }
         for (int i = 0; i < next.length; i++) {
@@ -67,34 +72,29 @@ public final class TypingModel {
             }
         }
         if (!language.equals("te-IN") && key.length() >= 2 && key.length() <= 22) {
-            corrections(key, !known, ranking);
+            corrections(key, !known, next, ranking);
+            if (!known && words.spelling != null && key.length() >= 5 && ranking.needsAlternatives()) {
+                boolean allowAuto = ranking.size == 0 && !words.hasPrefix(start, key);
+                words.spelling.suggest(key, next, allowAuto, ranking);
+            }
         }
         return ranking.finish();
     }
 
-    /**
-     * Show every exact mapping first and fill any remaining visible cells with
-     * prefix matches. Keep word suggestions within reach even for long prefixes.
-     */
+    /** Reserve two slots for everyday typing, then keep all mapping actions in dictionary order. */
     public static List<Candidate> combine(List<Candidate> words, List<Candidate> mappings) {
         if (mappings.isEmpty()) return words;
         if (words.isEmpty()) return mappings;
-        List<Candidate> unique = new ArrayList<>(words.size());
-        words: for (Candidate word : words) {
-            for (Candidate mapping : mappings) {
-                if (mapping.output.equals(word.output)) continue words;
-            }
-            unique.add(word);
+        int leading = Math.min(2, words.size());
+        List<Candidate> result = new ArrayList<>(words.size() + mappings.size());
+        result.addAll(words.subList(0, leading));
+        result.addAll(mappings);
+        // A mapping with the same label as a leading word is still a separate
+        // action (phrase replacement, spacing, annotation and usage learning).
+        for (int i = leading; i < words.size(); i++) {
+            Candidate word = words.get(i);
+            if (mappings.stream().noneMatch(mapping -> mapping.output.equals(word.output))) result.add(word);
         }
-        if (unique.isEmpty()) return mappings;
-        List<Candidate> result = new ArrayList<>(mappings.size() + unique.size());
-        int leading = Math.min(3, mappings.size());
-        while (leading < mappings.size() && mappings.get(leading).exact) leading++;
-        result.addAll(mappings.subList(0, leading));
-        int count = Math.min(2, unique.size());
-        result.addAll(unique.subList(0, count));
-        result.addAll(mappings.subList(leading, mappings.size()));
-        result.addAll(unique.subList(count, unique.size()));
         return Collections.unmodifiableList(result);
     }
 
@@ -155,7 +155,7 @@ public final class TypingModel {
     }
 
     /** Search one edit from the typed spelling, bounding work by keyboard size and word length. */
-    private void corrections(String key, boolean unknown, Ranking result) {
+    private void corrections(String key, boolean unknown, String[] next, Ranking result) {
         boolean auto = unknown && key.length() >= 3;
         for (int i = 0; i <= key.length(); i++) {
             String left = key.substring(0, i), right = key.substring(i);
@@ -172,37 +172,50 @@ public final class TypingModel {
                     };
                     default -> false;
                 };
-                correction(left + "'" + right, contraction ? -60 : 0, contraction || !english && unknown, result);
+                correction(left + "'" + right, contraction ? (unknown ? -60 : -290) : 0,
+                        contraction || !english && unknown, next, result);
             }
-            if (key.length() < 3) continue;
+            if (key.length() < 3 || !unknown && words.spelling != null) continue;
             if (i < key.length()) {
                 char typed = key.charAt(i);
                 String rest = right.substring(1);
                 boolean doubled = i > 0 && key.charAt(i - 1) == typed;
-                correction(left + rest, doubled ? 22 : 75, auto && (doubled || key.length() >= 5), result);
+                correction(left + rest, doubled ? 22 : 75, auto && (doubled || key.length() >= 5 && (words.spelling == null || i < key.length() - 1)), next, result);
                 if (!rest.isEmpty() && typed != rest.charAt(0)) {
-                    correction(left + rest.charAt(0) + typed + rest.substring(1), 24, auto, result);
+                    correction(left + rest.charAt(0) + typed + rest.substring(1), 24, auto, next, result);
                 }
                 for (char c : words.keyboard.letters) {
                     if (typed == c) continue;
                     boolean close = words.keyboard.near(typed, c);
-                    correction(left + c + rest, close ? 54 : 96, close && auto, result);
+                    correction(left + c + rest, close ? 54 : 96, close && auto, next, result);
                 }
             }
             if (key.length() >= 4) {
                 for (char c : words.keyboard.letters) {
                     boolean doubled = i > 0 && key.charAt(i - 1) == c;
-                    correction(left + c + right, doubled ? 15 : 64, auto && i < key.length(), result);
+                    correction(left + c + right, doubled ? 15 : 64, auto && i < key.length(), next, result);
                 }
             }
         }
     }
 
-    private void correction(String key, int cost, boolean auto, Ranking ranking) {
+    private void correction(String key, int cost, boolean auto, String[] next, Ranking ranking) {
         int index = words.lowerBound(key);
         if (!words.matches(index, key)) return;
-        int score = words.weight(index) - cost;
-        if (ranking.accepts(score)) ranking.offer(words.display(index), score, auto && score >= 65);
+        String display = words.display(index);
+        boolean english = words.spelling != null;
+        int score = words.weight(index) - cost + (english ? contextBonus(display, next) : 0);
+        if (!ranking.accepts(score)) return;
+        boolean canCorrect = auto && score >= (english && key.length() >= 5 ? 47 : 65)
+                && (!english || cost < 0 || !Character.isUpperCase(display.charAt(0)));
+        ranking.offer(display, score, canCorrect, false, english && cost >= 50 ? 22 : 10);
+    }
+
+    private static int contextBonus(String spelling, String[] next) {
+        for (int i = 0; i < next.length; i++) {
+            if (spelling.equalsIgnoreCase(next[i])) return 32 - i * 2;
+        }
+        return 0;
     }
 
     /** Fixed-size shortlist shared by completion, edits, prediction and glide. */
@@ -213,6 +226,7 @@ public final class TypingModel {
         private final int[] scores = new int[results.length];
         private int size;
         private boolean auto;
+        private int requiredLead = 10;
 
         Ranking(String query, boolean gesture) {
             this.query = query;
@@ -221,14 +235,22 @@ public final class TypingModel {
             upper = initial && query.length() > 1 && query.equals(query.toUpperCase(Locale.ROOT));
         }
 
+        boolean needsAlternatives() {
+            return size < 2 || scores[1] < 65;
+        }
+
         boolean accepts(int score) {
             return size < results.length || score > scores[size - 1];
         }
 
         void offer(String text, int score, boolean correct) {
+            offer(text, score, correct, false, 10);
+        }
+
+        void offer(String text, int score, boolean correct, boolean keepLiteral, int lead) {
             if (upper) text = text.toUpperCase(Locale.ROOT);
             else if (initial) text = Character.toUpperCase(text.charAt(0)) + text.substring(1);
-            if (!gesture && text.equals(query)) return;
+            if (!keepLiteral && !gesture && text.equals(query)) return;
             int slot = 0;
             while (slot < size && scores[slot] >= score) {
                 if (results[slot].equals(text)) return;
@@ -243,7 +265,10 @@ public final class TypingModel {
             System.arraycopy(scores, slot, scores, slot + 1, end - slot);
             results[slot] = text;
             scores[slot] = score;
-            if (slot == 0) auto = correct;
+            if (slot == 0) {
+                auto = correct;
+                requiredLead = lead;
+            }
         }
 
         // Avoid rewriting identifiers, product names and mixed-case abbreviations.
@@ -257,8 +282,8 @@ public final class TypingModel {
         }
 
         List<Candidate> finish() {
-            boolean confident = auto && !upper && plainWord()
-                    && (size == 1 || scores[0] - scores[1] >= 10);
+            boolean confident = auto && !results[0].equals(query) && !upper && plainWord()
+                    && (size == 1 || scores[0] - scores[1] >= requiredLead);
             List<Candidate> candidates = new ArrayList<>(size);
             for (int i = 0; i < size; i++) {
                 candidates.add(Candidate.word(query, results[i], i == 0 && confident));
@@ -273,6 +298,7 @@ public final class TypingModel {
         final Geometry keyboard;
         private final String text;
         private final int[] offsets;
+        final EnglishSpelling spelling;
 
         Words(String language, InputStream input) throws IOException {
             this.language = language;
@@ -293,6 +319,7 @@ public final class TypingModel {
                 starts[count++] = at;
             }
             offsets = Arrays.copyOf(starts, count);
+            spelling = language.equals("en-US") ? new EnglishSpelling(this) : null;
         }
 
         int lowerBound(String key) {
@@ -343,6 +370,135 @@ public final class TypingModel {
             String line = text.substring(offsets[index], text.indexOf('\n', offsets[index]));
             String[] fields = line.split("\t");
             return fields.length == 4 ? fields[3].split(" ") : new String[0];
+        }
+    }
+
+    /**
+     * Symmetric deletion, restricted to the first five letters. Any two edits including
+     * adjacent swaps leave a shared three-letter subsequence of those prefixes. Verify
+     * the whole spelling before ranking it. Index frequent English words only; the full
+     * dictionary still handles completions, literal spellings and all single edits.
+     */
+    private static final class EnglishSpelling {
+        private static final int BUCKETS = 26 * 26 * 26;
+        private final Words words;
+        private final int[] begin = new int[BUCKETS + 1];
+        private final int[] rows;
+        private final int[] seen;
+        private final int[] letters;
+        private final int[] keys = new int[10]; // five choose three
+        private final int[][] distance = new int[3][26]; // query limit 22, plus two edits
+        private int searchId;
+
+        EnglishSpelling(Words words) {
+            this.words = words;
+            seen = new int[words.offsets.length];
+            letters = new int[seen.length];
+            for (int row = 0; row < seen.length; row++) {
+                int count = indexKeys(row);
+                if (count == 0) continue;
+                letters[row] = letterMask(words.text, words.offsets[row], words.length(row));
+                for (int k = 0; k < count; k++) begin[keys[k] + 1]++;
+            }
+            for (int i = 1; i < begin.length; i++) begin[i] += begin[i - 1];
+            rows = new int[begin[BUCKETS]];
+            int[] cursor = begin.clone();
+            for (int row = 0; row < seen.length; row++) {
+                int count = indexKeys(row);
+                for (int k = 0; k < count; k++) rows[cursor[keys[k]]++] = row;
+            }
+        }
+
+        private int indexKeys(int row) {
+            return words.weight(row) >= 80 && words.length(row) >= 5
+                    ? signatures(words.text, words.offsets[row]) : 0;
+        }
+
+        private static int letterMask(String text, int offset, int length) {
+            int mask = 0;
+            for (int i = 0; i < length; i++) {
+                char c = text.charAt(offset + i);
+                if (c >= 'a' && c <= 'z') mask |= 1 << (c - 'a');
+            }
+            return mask;
+        }
+
+        private int signatures(String text, int offset) {
+            for (int i = 0; i < 5; i++) {
+                char c = text.charAt(offset + i);
+                if (c < 'a' || c > 'z') return 0;
+            }
+            int count = 0;
+            for (int a = 0; a < 3; a++) {
+                for (int b = a + 1; b < 4; b++) {
+                    for (int c = b + 1; c < 5; c++) {
+                        int ab = 26 * (text.charAt(offset + a) - 'a') + text.charAt(offset + b) - 'a';
+                        int key = ab * 26 + text.charAt(offset + c) - 'a';
+                        int i = 0;
+                        while (i < count && keys[i] != key) i++;
+                        if (i == count) keys[count++] = key;
+                    }
+                }
+            }
+            return count;
+        }
+
+        void suggest(String key, String[] next, boolean allowAuto, Ranking ranking) {
+            int count = signatures(key, 0);
+            int typedLetters = letterMask(key, 0, key.length());
+            if (++searchId == 0) {
+                Arrays.fill(seen, 0);
+                searchId++;
+            }
+            for (int k = 0; k < count; k++) {
+                for (int entry = begin[keys[k]]; entry < begin[keys[k] + 1]; entry++) {
+                    int row = rows[entry];
+                    if (seen[row] == searchId) continue;
+                    seen[row] = searchId;
+                    // Two edits can introduce or remove at most two distinct letters.
+                    if (Integer.bitCount(typedLetters & ~letters[row]) > 2
+                            || Integer.bitCount(letters[row] & ~typedLetters) > 2) continue;
+                    int length = words.length(row);
+                    if (Math.abs(key.length() - length) > 2) continue;
+                    int weight = words.weight(row);
+                    if (!ranking.accepts(weight - 120 + (next.length == 0 ? 0 : 32))) continue;
+                    if (!twoEdits(key, row, length)) continue;
+                    String display = words.display(row);
+                    int score = weight - 120 + contextBonus(display, next);
+                    boolean correct = allowAuto && key.length() >= 7 && weight >= 110
+                            && key.charAt(0) == display.charAt(0)
+                            && key.charAt(key.length() - 1) == display.charAt(display.length() - 1);
+                    ranking.offer(display, score, correct, false, 28);
+                }
+            }
+        }
+
+        /** Banded optimal string alignment distance; a neighbouring swap costs one edit. */
+        private boolean twoEdits(String key, int row, int length) {
+            int[] before = distance[0], previous = distance[1], current = distance[2];
+            for (int j = 0; j <= length; j++) previous[j] = j;
+            int offset = words.offsets[row];
+            for (int i = 1; i <= key.length(); i++) {
+                int first = Math.max(1, i - 2), last = Math.min(length, i + 2);
+                current[first - 1] = first == 1 ? i : 3;
+                if (last < length) current[last + 1] = 3;
+                int best = 3;
+                char typed = key.charAt(i - 1);
+                for (int j = first; j <= last; j++) {
+                    char actual = words.text.charAt(offset + j - 1);
+                    int edits = Math.min(previous[j] + 1, current[j - 1] + 1);
+                    edits = Math.min(edits, previous[j - 1] + (typed == actual ? 0 : 1));
+                    if (i > 1 && j > 1 && key.charAt(i - 2) == actual
+                            && typed == words.text.charAt(offset + j - 2)) {
+                        edits = Math.min(edits, before[j - 2] + 1);
+                    }
+                    current[j] = edits;
+                    best = Math.min(best, edits);
+                }
+                if (best > 2) return false;
+                int[] swap = before; before = previous; previous = current; current = swap;
+            }
+            return previous[length] == 2;
         }
     }
 
