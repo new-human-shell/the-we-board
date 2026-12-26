@@ -176,6 +176,8 @@ public final class UpgradeCheck extends Instrumentation {
         find(APP, PROBE, n -> n.isEditable() && address.equals(str(n.getText())), false);
         report("real clipboard quick chip inserted only the exact email");
         fillEditor("");
+        step = "open keyboard tools";
+        tap(find(IME, BOARD, n -> "Keyboard tools".equals(str(n.getContentDescription())), false));
         step = "open keyboard clipboard";
         tap(find(IME, BOARD, n -> "Clipboard".equals(str(n.getContentDescription())), false));
         imeLabel("Select");
