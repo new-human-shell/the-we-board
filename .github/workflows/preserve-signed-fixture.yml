@@ -1,0 +1,21 @@
+name: Preserve signed upgrade fixture
+on:
+  push:
+    branches: [verify/signed-weboard-upgrade]
+    paths: ['.github/workflows/preserve-signed-fixture.yml']
+permissions:
+  contents: read
+jobs:
+  preserve:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify the production APK's pinned digest
+        run: |
+          curl -fLsS --retry 3 https://ld0.org/yhwh/android/weboard.apk -o "$RUNNER_TEMP/previous.apk"
+          echo "e2087f0cff062c7dc095f665ddbf83875456eb4731751dc1dcbcfaa3a980034f  $RUNNER_TEMP/previous.apk" | sha256sum -c -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-ceo-127
+          path: ${{ runner.temp }}/previous.apk
+          compression-level: 0
+          if-no-files-found: error
