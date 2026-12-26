@@ -180,8 +180,15 @@ public final class UpgradeCheck extends Instrumentation {
         saveVibrationHistory("globe", "before");
         tap(globe);
         saveVibrationHistory("globe", "after");
-        report("isolated tap on the keyboard's labeled language globe");
-        shell("input keyevent KEYCODE_BACK");
+        step = "verify the globe switched to another layout";
+        find(IME, BOARD, n -> str(n.getContentDescription()).startsWith("Space.")
+                && !str(n.getText()).isEmpty() && !"English".equals(str(n.getText())), false);
+        report("isolated tap on the language globe switched keyboard layouts");
+        globe = find(IME, BOARD, n -> str(n.getContentDescription()).startsWith("Switch keyboard."), false);
+        hold(globe);
+        tap(find(-1, BOARD, n -> n.isClickable() && str(n.getContentDescription()).startsWith("English"), false));
+        step = "restore English after testing the globe";
+        find(IME, BOARD, n -> "English".equals(str(n.getText())) && str(n.getContentDescription()).startsWith("Space."), false);
     }
 
     private void saveVibrationHistory(String control, String when) throws Exception {

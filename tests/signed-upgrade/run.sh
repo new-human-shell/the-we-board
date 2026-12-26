@@ -60,12 +60,12 @@ if [[ "${4:-}" == --clipboard ]]; then
     collect pinned-clipboard.png
 fi
 if [[ "${5:-}" == --ranking ]]; then
+    check_phase ranking
+    collect cake-inline.png
     check_phase globe
     for when in before after; do collect "globe-$when.log"; done
     collect globe-key.png
     collect language-chooser.png
-    check_phase ranking
-    collect cake-inline.png
     check_phase images
     for name in quick history; do collect "image-$name.png"; done
     adb shell -n pm grant org.weboard.upgradecheck android.permission.READ_EXTERNAL_STORAGE
