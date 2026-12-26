@@ -45,3 +45,13 @@ same [Creative Commons Attribution-ShareAlike 4.0 license](FrequencyWords-CC-BY-
 We Board groups fully qualified sequences by category and groups tone variants
 under their base emoji. © 2025 Unicode, Inc.
 [Unicode License V3](Unicode-License-V3.txt)
+
+The optional English suggestions use Unicode CLDR 48 English short names and
+keywords, fully qualified Unicode 17 emoji sequences, and Unicode's published
+emoji frequency order to resolve ties. The offline index contains exact
+matches and up to two possible insertions per trigger. Regenerate it with
+`python3 scripts/build-emoji-suggestions.py`. The script verifies all three
+source files by SHA-256. © 1991–2025 Unicode, Inc.
+[CLDR 48 English annotations](https://github.com/unicode-org/cldr/blob/release-48/common/annotations/en.xml)
+· [Unicode emoji frequency](https://www.unicode.org/emoji/frequency.html)
+· [Unicode License V3](Unicode-License-V3.txt)

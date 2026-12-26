@@ -161,7 +161,8 @@ final class KeyboardSettings {
                         + "If interrupted, return to the field to retry. Your latest completed recording and its original words are available here for up to seven days. With cleanup off, Android handles voice typing.");
                 showSavedRecordings(content);
             }
-            case EMOJI -> views.group(content, emojiKey(), emojiSize());
+            case EMOJI -> views.group(content, toggle("Emoji suggestions",
+                    "Show matching emoji as you type in English", "emoji_suggestions", true), emojiKey(), emojiSize());
             case CLIPBOARD -> showClipboard(content);
             case WE_BOARD -> showWeBoard(content);
             case PAIRS -> new SuggestionSettings(activity, views, preferences).populate(content);
@@ -303,11 +304,12 @@ final class KeyboardSettings {
     }
 
     private void showClipboard(LinearLayout content) {
-        views.group(content, toggle("Clipboard", "Paste or pin copied text", "clipboard_enabled", true),
-                toggle("Clipboard history", "Keep recent text for one hour. Pinned clips stay until removed.", ClipboardHistory.ENABLED, false),
-                toggle("Show recent clip in suggestions", "Offer recently copied text while clipboard history is on", "clipboard_suggestions", true),
-                views.preferenceRow("Remove pinned text", null, null, () ->
-                        new AlertDialog.Builder(activity).setTitle("Remove pinned text?")
+        views.group(content, toggle("Clipboard", "Paste or pin text and images", "clipboard_enabled", true),
+                toggle("Clipboard history", "Keep recent clips for one hour. Pinned clips stay until removed.", ClipboardHistory.ENABLED, false),
+                toggle("Show recent clip in suggestions", "Offer recently copied text and images while clipboard history is on", "clipboard_suggestions", true),
+                toggle("Save recent screenshots", "Add new images from the Screenshots folder when clipboard history is on. Requires photo access.", ScreenshotClipboard.ENABLED, false),
+                views.preferenceRow("Remove pinned clips", null, null, () ->
+                        new AlertDialog.Builder(activity).setTitle("Remove pinned clips?")
                                 .setNegativeButton("Cancel", null)
                                 .setPositiveButton("Remove", (dialog, which) ->
                                         new ClipboardHistory(activity).clear(true, System.currentTimeMillis())).show()));
@@ -371,7 +373,12 @@ final class KeyboardSettings {
         control.setChecked(preferences.bool(key, fallback));
         switches.add(control);
         control.setOnCheckedChangeListener((button, checked) -> {
+            if (ScreenshotClipboard.ENABLED.equals(key)) {
+                activity.setSaveScreenshots(checked);
+                return;
+            }
             if (ClipboardHistory.ENABLED.equals(key) || "clipboard_enabled".equals(key)) {
+                ScreenshotClipboard.privacyBoundary(activity);
                 ClipboardHistory history = new ClipboardHistory(activity);
                 if (checked) history.ignoreThrough(System.currentTimeMillis());
                 else history.clear(false, System.currentTimeMillis());

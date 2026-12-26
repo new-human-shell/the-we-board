@@ -20,7 +20,10 @@ public final class ClipboardHistory {
     public static final long LIFETIME = 60 * 60 * 1000L;
     private static final int MAX_RECENT = 40;
     private static final int MAX_IMAGES = 12;
-    public record Clip(String id, String text, long time, boolean pinned, List<ClipParts.Part> parts) {
+    public record Clip(String id, String text, long time, boolean pinned, List<ClipParts.Part> parts, boolean screenshot, boolean screenshotOnly) {
+        public Clip(String id, String text, long time, boolean pinned, List<ClipParts.Part> parts) {
+            this(id, text, time, pinned, parts, false, false);
+        }
         public Clip(String id, String text, long time, boolean pinned) {
             this(id, text, time, pinned, ClipParts.extract(text, null));
         }
@@ -64,7 +67,7 @@ public final class ClipboardHistory {
                         if (part.valid(text)) parts.add(part);
                     }
                 }
-                Clip clip = new Clip(row.getString(0), text, row.getLong(2), row.getBoolean(3), parts);
+                Clip clip = new Clip(row.getString(0), text, row.getLong(2), row.getBoolean(3), parts, row.optBoolean(5), row.optBoolean(6));
                 if (clip.pinned || clip.time > now - LIFETIME) clips.add(clip);
                 else {
                     if (clip.image()) ClipboardImages.remove(context, clip.id);
@@ -89,7 +92,7 @@ public final class ClipboardHistory {
         for (Clip clip : clips) {
             JSONArray ranges = new JSONArray();
             for (ClipParts.Part part : clip.parts) ranges.put(new JSONArray().put(part.start()).put(part.end()).put(part.kind()));
-            rows.put(new JSONArray().put(clip.id).put(clip.text).put(clip.time).put(clip.pinned).put(ranges));
+            rows.put(new JSONArray().put(clip.id).put(clip.text).put(clip.time).put(clip.pinned).put(ranges).put(clip.screenshot).put(clip.screenshotOnly));
         }
         return data.edit().putString("entries", rows.toString());
     }
@@ -141,9 +144,26 @@ public final class ClipboardHistory {
     }
 
     public boolean addImage(String id, long copiedAt, boolean pinned, long now) {
+        return saveImage(id, copiedAt, pinned, now, false) != null;
+    }
+
+    public Clip saveImage(String id, long copiedAt, boolean pinned, long now, boolean screenshot) {
         if (ClipboardImages.type(id) == null || !ClipboardImages.file(context, id).isFile()
-                || !pinned && copiedAt <= now - LIFETIME) return false;
+                || !pinned && copiedAt <= now - LIFETIME) return null;
         List<Clip> items = clips(now);
+        String hash = ClipboardImages.digest(id);
+        Clip saved = new Clip(id, "", copiedAt, pinned, java.util.Collections.emptyList(), screenshot, screenshot);
+        if (!hash.isEmpty()) {
+            for (var it = items.iterator(); it.hasNext();) {
+                Clip existing = it.next();
+                if (!existing.image() || !hash.equals(ClipboardImages.digest(existing.id))) continue;
+                it.remove();
+                if (!existing.id.equals(id)) ClipboardImages.remove(context, id);
+                saved = new Clip(existing.id, "", Math.max(copiedAt, existing.time), pinned || existing.pinned,
+                        existing.parts, screenshot || existing.screenshot, screenshot && existing.screenshotOnly);
+                break;
+            }
+        }
         int images = 0;
         Clip oldest = null;
         for (Clip c : items) {
@@ -152,17 +172,28 @@ public final class ClipboardHistory {
             if (!c.pinned && (oldest == null || c.time < oldest.time)) oldest = c;
         }
         if (images >= MAX_IMAGES) {
-            if (oldest == null) return false;
+            if (oldest == null) return null;
             items.remove(oldest);
             ClipboardImages.remove(context, oldest.id);
         }
         int position = 0;
-        while (position < items.size() && items.get(position).time > copiedAt) position++;
-        items.add(position, new Clip(id, "", copiedAt, pinned));
+        while (position < items.size() && items.get(position).time > saved.time) position++;
+        items.add(position, saved);
         trimRecent(items);
-        write(items).putLong("seen", Math.max(lastSeen(), copiedAt)).putLong("last_image_time", copiedAt)
-                .putString("last_image_id", id).apply();
-        return true;
+        SharedPreferences.Editor editor = write(items);
+        if (!screenshot) editor.putLong("seen", Math.max(lastSeen(), copiedAt))
+                .putLong("last_image_time", copiedAt).putString("last_image_id", saved.id);
+        editor.apply();
+        return saved;
+    }
+
+    public void clearRecentScreenshots(long now) {
+        List<Clip> items = clips(now);
+        if (items.removeIf(c -> {
+            if (!c.screenshotOnly || c.pinned) return false;
+            ClipboardImages.remove(context, c.id);
+            return true;
+        })) write(items).apply();
     }
 
     // Provider reads must never mutate history from a Binder thread.
@@ -217,7 +248,7 @@ public final class ClipboardHistory {
                 it.remove();
                 if (c.image()) ClipboardImages.remove(context, c.id);
             }
-            else if (pinned != c.pinned) it.set(new Clip(c.id, c.text, now, pinned, c.parts));
+            else if (pinned != c.pinned) it.set(new Clip(c.id, c.text, now, pinned, c.parts, c.screenshot, c.screenshotOnly));
         }
         write(items).apply();
     }

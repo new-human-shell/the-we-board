@@ -33,6 +33,17 @@ public class TypingQualityTest {
         assertEquals("world", typing.suggest("en-US", "w", "hello").get(0).output);
     }
 
+    @Test public void likelyMistapsCompeteWithSuffixesWithoutRewritingACompleteWord() {
+        for (String[] pair : new String[][]{
+                {"Cake", "Came"}, {"cake", "came"}, {"sane", "same"},
+                {"heat", "hear"}, {"form", "from"}, {"book", "books"}}) {
+            List<Candidate> suggestions = suggest(pair[0]);
+            assertEquals(pair[0], suggestions.get(0).output);
+            assertEquals(pair[0], pair[1], suggestions.get(1).output);
+            assertTrue(pair[0], suggestions.stream().noneMatch(c -> c.exact));
+        }
+    }
+
     @Test public void recoverTwoEditsAndRankSingleEditsAheadOfDistantWords() {
         topTwo("recievd", "received");
         topTwo("beutifull", "beautiful");

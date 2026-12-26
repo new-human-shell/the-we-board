@@ -85,12 +85,19 @@ public final class TypingModel {
 
     /** Reserve two slots for everyday typing, then keep all mapping actions in dictionary order. */
     public static List<Candidate> combine(List<Candidate> words, List<Candidate> mappings) {
-        if (mappings.isEmpty()) return words;
-        if (words.isEmpty()) return mappings;
+        return combine(words, mappings, Collections.emptyList());
+    }
+
+    public static List<Candidate> combine(List<Candidate> words, List<Candidate> mappings, List<Candidate> emoji) {
+        if (mappings.isEmpty() && emoji.isEmpty()) return words;
+        if (words.isEmpty() && emoji.isEmpty()) return mappings;
         int leading = Math.min(2, words.size());
-        List<Candidate> result = new ArrayList<>(words.size() + mappings.size());
+        List<Candidate> result = new ArrayList<>(words.size() + mappings.size() + emoji.size());
         result.addAll(words.subList(0, leading));
+        boolean exactMapping = !mappings.isEmpty() && mappings.get(0).exact;
+        if (!exactMapping) result.addAll(emoji);
         result.addAll(mappings);
+        if (exactMapping) result.addAll(emoji);
         // A mapping with the same label as a leading word is still a separate
         // action (phrase replacement, spacing, annotation and usage learning).
         for (int i = leading; i < words.size(); i++) {
@@ -159,6 +166,7 @@ public final class TypingModel {
     /** Search one edit from the typed spelling, bounding work by keyboard size and word length. */
     private void corrections(String key, boolean unknown, String[] next, Ranking result) {
         boolean auto = unknown && key.length() >= 3;
+        boolean knownEnglish = !unknown && words.spelling != null;
         for (int i = 0; i <= key.length(); i++) {
             String left = key.substring(0, i), right = key.substring(i);
             if (i > 0 && !left.endsWith("'") && !right.startsWith("'")) {
@@ -177,22 +185,27 @@ public final class TypingModel {
                 correction(left + "'" + right, contraction ? (unknown ? -60 : -290) : 0,
                         contraction || !english && unknown, next, result);
             }
-            if (key.length() < 3 || !unknown && words.spelling != null) continue;
+            if (key.length() < 3) continue;
             if (i < key.length()) {
                 char typed = key.charAt(i);
                 String rest = right.substring(1);
-                boolean doubled = i > 0 && key.charAt(i - 1) == typed;
-                correction(left + rest, doubled ? 22 : 75, auto && (doubled && (i != 1 || key.length() > 4) || key.length() >= 5 && (words.spelling == null || i < key.length() - 1)), next, result);
+                if (!knownEnglish) {
+                    boolean doubled = i > 0 && key.charAt(i - 1) == typed;
+                    correction(left + rest, doubled ? 22 : 75, auto && (doubled && (i != 1 || key.length() > 4) || key.length() >= 5 && (words.spelling == null || i < key.length() - 1)), next, result);
+                }
                 if (!rest.isEmpty() && typed != rest.charAt(0)) {
-                    correction(left + rest.charAt(0) + typed + rest.substring(1), 24, auto, next, result);
+                    correction(left + rest.charAt(0) + typed + rest.substring(1), knownEnglish ? 42 : 24, auto, next, result);
                 }
                 for (char c : words.keyboard.letters) {
                     if (typed == c) continue;
                     boolean close = words.keyboard.near(typed, c);
+                    // For a valid word, a neighboring-key alternative competes with
+                    // suffix completions on frequency and context, only as a manual choice.
+                    if (knownEnglish && !close) continue;
                     correction(left + c + rest, close ? 54 : 96, close && auto, next, result);
                 }
             }
-            if (key.length() >= 4) {
+            if (!knownEnglish && key.length() >= 4) {
                 for (char c : words.keyboard.letters) {
                     boolean doubled = i > 0 && key.charAt(i - 1) == c;
                     correction(left + c + right, doubled ? 15 : 64, auto && i < key.length(), next, result);

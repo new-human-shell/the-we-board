@@ -118,6 +118,24 @@ public class CompositionTest {
     private String text() { return connection.getEditable().toString(); }
     private void type(String text) { text.codePoints().forEach(cp -> ime.onText(new String(Character.toChars(cp)))); }
 
+    @Test public void emojiAreOfferedAfterWordsAndReplaceOnlyTheTappedToken() throws Exception {
+        type("Cake");
+        List<Candidate> choices = candidates();
+        assertEquals("Cake", choices.get(0).output);
+        assertEquals("Came", choices.get(1).output);
+        assertEquals("🍰", choices.get(2).output);
+        assertEquals("🎂", choices.get(3).output);
+        ime.onSpace();
+        assertEquals("Cake ", text());
+        type("cake");
+        ime.onCandidate(candidates().get(2));
+        assertEquals("Cake 🍰", text());
+        assertTrue(repository.usageSnapshot().isEmpty());
+        preferences.shared().edit().putBoolean("emoji_suggestions", false).commit();
+        type(" cake");
+        assertFalse(candidates().stream().anyMatch(c -> c.emoji));
+    }
+
     @Test public void historyPasteTargetsSelectionWithoutSavingOrChangingPrimaryClipboard() {
         android.content.ClipboardManager primary = ime.getSystemService(android.content.ClipboardManager.class);
         primary.setPrimaryClip(android.content.ClipData.newPlainText("system", "unrelated"));
@@ -376,7 +394,7 @@ public class CompositionTest {
         ime.info.imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
         ime.onStartInput(ime.info, false);
         type("woman");
-        assertEquals(4, candidates().stream().filter(c -> !c.word).count());
+        assertEquals(4, candidates().stream().filter(c -> !c.word && !c.emoji).count());
         enableSpaceConversion();
         ime.onSpace();
         assertEquals("女", text());

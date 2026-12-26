@@ -249,6 +249,8 @@ Choose a tool's location button to request approximate location, or its file but
 
 Open **Clipboard** on the keyboard toolbar to paste or pin the current clip. Turn on **Clipboard history** to keep recent clips for one hour. Tap a card to paste, or swipe the suggestion strip for individual pieces of copied text such as an address, phone number or URL. Hold a card to pin, unpin, edit text or delete. Use **Select** to change several clips together. Pinned clips stay until removed, including the text pinned in a previous installation.
 
-History holds up to 40 recent clips and up to 12 copied images across recent and pinned items. Each saved image can be up to 4 MiB. Tap an image to paste it into a field that accepts its format. Only images copied to Android’s clipboard are imported.
+History holds up to 40 recent clips and 12 images across recent and pinned items. Images up to 32 MiB keep their original bytes. Tap a thumbnail to paste into an editor that accepts that image format. Enable **Save recent screenshots** in Clipboard settings to include new captures from your device's screenshots folder. The keyboard asks for photo access when you enable this option. Turning this off removes unpinned screenshots unless you also copied them yourself.
 
 Settings → Clipboard controls history and the recent-copy suggestion separately. Turning history off clears recent clips and keeps pins. The keyboard skips history in password fields, incognito mode and editors that request no learning, and excludes clips marked sensitive by their source app.
+
+While typing in English, the strip reserves the first two places for words. A recognized word such as **Cake** can offer a nearby-key alternative such as **Came**. Space keeps **Cake**. If the word has an emoji match, tap the emoji to replace just that word. An exact dictionary mapping takes priority over the emoji. Open the arrow for all matches, or turn off **Emoji suggestions** in emoji settings.

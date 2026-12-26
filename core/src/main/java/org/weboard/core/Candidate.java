@@ -9,9 +9,15 @@ public final class Candidate {
     public final boolean protoSinaitic;
     /** Word predictions take normal spacing and never contribute to mapping usage. */
     public final boolean word;
+    /** An explicit emoji choice replaces only the current token. */
+    public final boolean emoji;
 
     public static Candidate word(String trigger, String output, boolean correct) {
-        return new Candidate(trigger, output, "", correct, false, true);
+        return new Candidate(trigger, output, "", correct, false, true, false);
+    }
+
+    public static Candidate emoji(String trigger, String output, String name) {
+        return new Candidate(trigger, output, name, false, false, false, true);
     }
 
     public Candidate(String trigger, String output, String comment, boolean exact) {
@@ -19,17 +25,18 @@ public final class Candidate {
     }
 
     Candidate(String trigger, String output, String comment, boolean exact, boolean protoSinaitic) {
-        this(trigger, output, comment, exact, protoSinaitic, false);
+        this(trigger, output, comment, exact, protoSinaitic, false, false);
     }
 
     private Candidate(String trigger, String output, String comment, boolean exact, boolean protoSinaitic,
-                      boolean word) {
+                      boolean word, boolean emoji) {
         this.trigger = trigger;
         this.output = output;
         this.comment = comment;
         this.exact = exact;
         this.protoSinaitic = protoSinaitic;
         this.word = word;
+        this.emoji = emoji;
     }
 
     public String identity() {

@@ -63,7 +63,9 @@ jobs:
             --tests org.weboard.ime.KeyHapticsTest --tests org.weboard.ime.CoreIntegrationTest \
             --tests org.weboard.ime.FloatingKeyboardTest --tests org.weboard.ime.MediaPickerTest \
             --tests org.weboard.ime.KeyboardRenderingTest.recentClipOffersFullTextAndExactPartsOnlyWhileEligible \
-            --tests 'org.weboard.ime.*Clip*Test' --tests org.weboard.ime.CompositionTest
+            --tests 'org.weboard.ime.*Clip*Test' --tests 'org.weboard.ime.*Screenshot*Test' \
+            --tests org.weboard.ime.data.EmojiSuggestionsTest --tests org.weboard.ime.data.TypingQualityTest \
+            --tests org.weboard.ime.CompositionTest
       - name: Build and check the unsigned preview
         run: |
           ./gradlew -PpreviewCode="$PREVIEW_CODE" :app:assembleRelease

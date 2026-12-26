@@ -10,6 +10,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.inputmethodservice.InputMethodService;
 import android.media.AudioManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -32,6 +33,7 @@ import org.weboard.ime.data.ImePreferences;
 import org.weboard.ime.data.KeyboardTools;
 import org.weboard.ime.data.Conversion;
 import org.weboard.ime.data.TypingModel;
+import org.weboard.ime.data.EmojiSuggestions;
 import org.weboard.ime.data.Layouts;
 import org.weboard.ime.data.KeyRows;
 import android.view.inputmethod.InputMethodSubtype;
@@ -61,6 +63,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
     private final StringBuilder composing = new StringBuilder();
     private ImePreferences preferences;
     private ClipboardHistory clipHistory;
+    private ScreenshotClipboard screenshots;
     private ClipboardManager systemClipboard;
     private boolean inputViewActive, watchingClipboard;
     private long classifiedClipTime;
@@ -111,6 +114,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
     private final DictationSession dictation = new DictationSession(this);
     private final Conversion conversion = new Conversion();
     private TypingModel typing;
+    private EmojiSuggestions emojiSuggestions;
     private String layout;
     private String previousWord = "";
     private boolean dictionaryMode;
@@ -161,9 +165,10 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
             updateShift();
         }
         if (key == null || "clipboard_enabled".equals(key) || ClipboardHistory.ENABLED.equals(key)
-                || "incognito".equals(key) || "clipboard_suggestions".equals(key) || KeyboardTools.KEY.equals(key)) {
+                || "incognito".equals(key) || ScreenshotClipboard.ENABLED.equals(key) || "clipboard_suggestions".equals(key) || KeyboardTools.KEY.equals(key)) {
             if ("incognito".equals(key) || ClipboardHistory.ENABLED.equals(key) || "clipboard_enabled".equals(key)) {
                 clipHistory.ignoreThrough(System.currentTimeMillis());
+                ScreenshotClipboard.privacyBoundary(this);
             }
             if (!preferences.clipboardEnabled() || !preferences.bool(ClipboardHistory.ENABLED, false)) {
                 clipHistory.clear(false, System.currentTimeMillis());
@@ -181,14 +186,23 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         super.onCreate();
         preferences = ImePreferences.forTyping(this);
         clipHistory = new ClipboardHistory(this);
+        screenshots = new ScreenshotClipboard(this, clipHistory, imageResults, imageCopies, () -> {
+            scheduleImageExpiry();
+            captureClipboard();
+            if (panel != null) panel.refreshClipboard();
+        });
         imageCopies.execute(() -> ClipboardImages.cleanStale(getApplicationContext()));
         main.post(expireImages);
         systemClipboard = getSystemService(ClipboardManager.class);
         layout = preferences.activeLayout();
         dictionaryMode = preferences.weBoardEnabled();
         typing = new TypingModel(getApplicationContext());
+        emojiSuggestions = new EmojiSuggestions(getApplicationContext());
         String initialLayout = layout;
-        worker.execute(() -> typing.warmUp(initialLayout));
+        worker.execute(() -> {
+            typing.warmUp(initialLayout);
+            if ("en-US".equals(initialLayout) && preferences.bool("emoji_suggestions", true)) emojiSuggestions.warmUp();
+        });
         preferences.shared().registerOnSharedPreferenceChangeListener(preferenceListener);
         configureFeedback();
         reloadDictionary();
@@ -727,7 +741,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
                 || candidateLanguageFilter != preferences.disabledLanguagePairs()) return;
         boolean offered = false;
         for (Candidate available : candidates) {
-            if (available == candidate || available.word == candidate.word
+            if (available == candidate || available.word == candidate.word && available.emoji == candidate.emoji
                     && available.trigger.equals(candidate.trigger) && available.output.equals(candidate.output)) {
                 offered = true;
                 break;
@@ -742,14 +756,14 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
     private void commitCandidate(Candidate candidate) {
         InputConnection connection = getCurrentInputConnection();
         if (connection == null) return;
-        boolean space = candidate.word || dictionary() && preferences.appendSpace();
-        // A normal word replaces the last token only. A mapping replaces the full phrase.
-        String prefix = candidate.word ? composing.substring(0, composing.lastIndexOf(" ") + 1) : "";
+        boolean mapping = !candidate.word && !candidate.emoji;
+        boolean space = candidate.word || mapping && dictionary() && preferences.appendSpace();
+        String prefix = mapping ? "" : composing.substring(0, composing.lastIndexOf(" ") + 1);
         connection.commitText(prefix + candidate.output + (space ? " " : ""), 1);
         corrected = "";
         previousWord = candidate.word ? candidate.output : "";
         suggestedSpace = candidate.word;
-        if (!candidate.word && dictionary() && repository != null && !noLearning && !preferences.incognito()) {
+        if (mapping && dictionary() && repository != null && !noLearning && !preferences.incognito()) {
             repository.recordSelection(candidate);
         }
         resetComposition();
@@ -813,6 +827,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         final boolean dictionary = dictionary();
         final boolean convert = Conversion.supports(language);
         final boolean showWords = preferences.showSuggestions();
+        final boolean showEmoji = showWords && preferences.bool("emoji_suggestions", true);
         final boolean predict = !convert && !suppressCorrections && !layout.startsWith("mul-")
                 && (showWords || preferences.autoCorrect() && !query.isEmpty());
         if (query.isEmpty() && (!predict || context.isEmpty()) || sensitive || rawMode || numeric
@@ -840,7 +855,8 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
             List<Candidate> mappings = dictionary
                     ? currentEngine.lookup(query, prefixes, caseSensitive, usage, disabled) : Collections.emptyList();
             List<Candidate> result = convert ? conversion.lookup(getApplicationContext(), language, query)
-                    : TypingModel.combine(words, mappings);
+                    : TypingModel.combine(words, mappings, predict && showEmoji
+                            ? emojiSuggestions.suggest(language, token) : Collections.emptyList());
             main.post(() -> {
                 if (destroyed || request != requestId || session != sessionId || !query.contentEquals(composing)) return;
                 candidates = result;
@@ -1107,6 +1123,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
 
     private void stopClipboardSession() {
         if (inputViewActive && (sensitive || noLearning || preferences.incognito())) clipHistory.ignoreThrough(System.currentTimeMillis());
+        if (sensitive || noLearning || preferences != null && preferences.incognito()) ScreenshotClipboard.privacyBoundary(this);
         inputViewActive = false;
         clipboardSession++;
         updateClipboardSession();
@@ -1116,6 +1133,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         if (clipHistory == null) return;
         boolean allowed = canUseClipHistory();
         boolean watch = allowed && systemClipboard != null && preferences.bool(ClipboardHistory.ENABLED, false);
+        screenshots.setActive(watch);
         if (watch != watchingClipboard) {
             watchingClipboard = watch;
             if (watch) systemClipboard.addPrimaryClipChangedListener(clipListener);
@@ -1131,14 +1149,14 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
     private void captureClipboard() {
         if (!watchingClipboard || !canUseClipHistory()) return;
         ClipDescription desc = systemClipboard.getPrimaryClipDescription();
-        if (ClipboardHistory.sensitive(desc)) {
+        if (desc != null && ClipboardHistory.sensitive(desc)) {
             if (panel != null) panel.setQuickClip(null);
             return;
         }
         long now = System.currentTimeMillis();
-        long timestamp = desc.getTimestamp();
+        long timestamp = desc == null ? 0 : desc.getTimestamp();
         boolean fresh = timestamp > now - ClipboardHistory.LIFETIME;
-        boolean classified = Build.VERSION.SDK_INT >= 31
+        boolean classified = desc != null && Build.VERSION.SDK_INT >= 31
                 && desc.getClassificationStatus() == ClipDescription.CLASSIFICATION_COMPLETE;
         if (fresh && timestamp > clipHistory.lastSeen()) {
             ClipData primary = systemClipboard.getPrimaryClip();
@@ -1149,22 +1167,28 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
             clipHistory.updateClassification(systemClipboard.getPrimaryClip(), now);
             classifiedClipTime = timestamp;
         }
-        if (panel != null) {
-            ClipboardHistory.Clip recent = null;
-            if (desc.getTimestamp() > now - 90_000 && preferences.bool("clipboard_suggestions", true)) {
-                for (ClipboardHistory.Clip c : clipHistory.clips(now)) {
-                    if (!c.image() && c.time() == desc.getTimestamp()) { recent = c; break; }
+        if (panel == null) return;
+        ClipboardHistory.Clip recent = null;
+        if (preferences.bool("clipboard_suggestions", true)) {
+            recent = screenshots.latest(now);
+            if (timestamp > now - 90_000 && (recent == null || recent.time() < timestamp)) {
+                ClipboardHistory.Clip image = clipHistory.capturedImage(timestamp, now);
+                if (image != null) recent = image;
+                else for (ClipboardHistory.Clip c : clipHistory.clips(now)) {
+                    if (c.time() == timestamp) { recent = c; break; }
                 }
             }
-            panel.setQuickClip(recent);
+            EditorInfo editor = getCurrentInputEditorInfo();
+            if (recent != null && recent.image() && (editor == null ||
+                    !MediaPicker.accepts(editor.contentMimeTypes, ClipboardImages.type(recent.id())))) recent = null;
         }
+        panel.setQuickClip(recent);
     }
 
     private boolean captureImage(ClipData primary, boolean pin) {
-        if (primary == null || primary.getItemCount() == 0 || ClipboardHistory.sensitive(primary.getDescription())
-                || !primary.getDescription().hasMimeType("image/*")) return false;
-        android.net.Uri source = primary.getItemAt(0).getUri();
-        if (source == null || !"content".equals(source.getScheme())) return false;
+        if (primary == null || ClipboardHistory.sensitive(primary.getDescription())) return false;
+        Uri source = imageUri(primary);
+        if (source == null) return false;
         long timestamp = primary.getDescription().getTimestamp();
         if (copyingImages.containsKey(timestamp)) {
             if (pin) copyingImages.put(timestamp, true);
@@ -1180,7 +1204,6 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
             }
         }
         long epoch = clipHistory.imageGeneration(), session = clipboardSession;
-        clipHistory.ignoreThrough(timestamp);
         copyingImages.put(timestamp, pin);
         try {
             imageCopies.execute(() -> {
@@ -1192,13 +1215,17 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
                     boolean shouldPin = Boolean.TRUE.equals(copyingImages.remove(timestamp));
                     boolean active = !destroyed && clipboardSession == session && canUseClipHistory()
                             && clipHistory.imageGeneration() == epoch && (shouldPin || watchingClipboard);
-                    boolean saved = result != null && active &&
-                            clipHistory.addImage(result, timestamp, shouldPin, System.currentTimeMillis());
-                    if (!saved && result != null) ClipboardImages.remove(this, result);
-                    if (active && shouldPin && !saved) notifyUser("Image unavailable or clipboard image storage is full");
-                    if (saved) {
+                    ClipboardHistory.Clip saved = result != null && active
+                            ? clipHistory.saveImage(result, timestamp, shouldPin, System.currentTimeMillis(), false) : null;
+                    if (saved == null && result != null) ClipboardImages.remove(this, result);
+                    if (active && shouldPin && saved == null) notifyUser("Image unavailable or clipboard image storage is full");
+                    if (saved != null) {
                         scheduleImageExpiry();
-                        if (panel != null) panel.refreshClipboard();
+                        if (watchingClipboard) captureClipboard();
+                        else if (panel != null) panel.refreshClipboard();
+                    } else if (!active && !destroyed && watchingClipboard && canUseClipHistory()
+                            && clipHistory.imageGeneration() == epoch) {
+                        captureClipboard();
                     }
                 });
             });
@@ -1207,6 +1234,22 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
             if (pin) notifyUser("Clipboard images are busy. Try again shortly.");
         }
         return true;
+    }
+
+    private Uri imageUri(ClipData clip) {
+        for (int i = 0; i < clip.getItemCount(); i++) {
+            Uri uri = clip.getItemAt(i).getUri();
+            if (uri == null || !"content".equals(uri.getScheme())) continue;
+            if (clip.getDescription().hasMimeType("image/*") && clip.getItemCount() == 1) return uri;
+            String type = imageType(uri);
+            if (type != null && type.startsWith("image/")) return uri;
+        }
+        return null;
+    }
+
+    private String imageType(Uri uri) {
+        try { return getContentResolver().getType(uri); }
+        catch (RuntimeException unavailable) { return null; }
     }
 
     @Override public void onPasteClip(String id) {
@@ -1253,21 +1296,23 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
             Toast.makeText(this, "Clipboard is empty", Toast.LENGTH_SHORT).show();
             return;
         }
+        Uri image = imageUri(clip);
+        if (image != null) {
+            EditorInfo editor = getCurrentInputEditorInfo();
+            String type = imageType(image);
+            for (int i = 0; editor != null && !MediaPicker.accepts(editor.contentMimeTypes, type)
+                    && i < clip.getDescription().getMimeTypeCount(); i++) {
+                type = clip.getDescription().getMimeType(i);
+            }
+            commitRaw();
+            clearContext();
+            if (editor != null && MediaPicker.accepts(editor.contentMimeTypes, type)
+                    && MediaPicker.insertImage(connection, image, type, "Clipboard image")) return;
+            if (!connection.performContextMenuAction(android.R.id.paste)) notifyUser("This field cannot paste this image");
+            return;
+        }
         CharSequence text = clip.getItemAt(0).getText();
         if (text == null) {
-            android.net.Uri uri = clip.getItemAt(0).getUri();
-            EditorInfo editor = getCurrentInputEditorInfo();
-            if (uri != null && editor != null && "content".equals(uri.getScheme())) {
-                for (int i = 0; i < clip.getDescription().getMimeTypeCount(); i++) {
-                    String type = clip.getDescription().getMimeType(i);
-                    if (MediaPicker.accepts(editor.contentMimeTypes, type)) {
-                        commitRaw();
-                        if (!MediaPicker.insertImage(connection, uri, type, "Clipboard image"))
-                            notifyUser("This app could not paste the image");
-                        return;
-                    }
-                }
-            }
             notifyUser("This field cannot paste this type of clip");
             return;
         }

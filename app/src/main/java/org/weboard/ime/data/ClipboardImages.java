@@ -8,6 +8,8 @@ import android.graphics.drawable.BitmapDrawable;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.View;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 import java.io.File;
@@ -16,6 +18,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.lang.ref.WeakReference;
 import java.util.UUID;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -24,8 +28,8 @@ import java.util.regex.Pattern;
 /** Private copies of explicitly copied clipboard images. Original URIs are never persisted. */
 public final class ClipboardImages {
     private ClipboardImages() {}
-    public static final int MAX_BYTES = 4 * 1024 * 1024;
-    private static final Pattern IMAGE_ID = Pattern.compile("[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\\.(png|jpg|gif|webp|heif|heic|avif)");
+    public static final int MAX_BYTES = 32 * 1024 * 1024;
+    private static final Pattern IMAGE_ID = Pattern.compile("[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}(?:-[a-f0-9]{64})?\\.(png|jpg|gif|webp|heif|heic|avif)");
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final ThreadPoolExecutor PREVIEWS = new ThreadPoolExecutor(0, 1, 20, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(24), new ThreadPoolExecutor.DiscardOldestPolicy());
@@ -34,6 +38,15 @@ public final class ClipboardImages {
         if (id == null || !IMAGE_ID.matcher(id).matches()) return null;
         String extension = id.substring(id.lastIndexOf('.') + 1);
         return "jpg".equals(extension) ? "image/jpeg" : "image/" + extension;
+    }
+
+    static String digest(String id) {
+        return type(id) != null && id.indexOf('.') == 101 ? id.substring(37, 101) : "";
+    }
+
+    private static MessageDigest sha256() {
+        try { return MessageDigest.getInstance("SHA-256"); }
+        catch (NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
     }
 
     static File folder(Context context) { return new File(context.getNoBackupFilesDir(), "clipboard-images"); }
@@ -71,6 +84,7 @@ public final class ClipboardImages {
         if (existing == null || existing.length >= 16) return null;
         File temp = File.createTempFile("incoming-", ".tmp", folder);
         try {
+            MessageDigest hash = sha256();
             try (InputStream input = context.getContentResolver().openInputStream(source);
                  FileOutputStream output = new FileOutputStream(temp)) {
                 if (input == null) return null;
@@ -79,6 +93,7 @@ public final class ClipboardImages {
                 while ((count = input.read(buffer)) != -1) {
                     if (Thread.currentThread().isInterrupted() || count == 0 || count > MAX_BYTES - total) return null;
                     output.write(buffer, 0, count);
+                    hash.update(buffer, 0, count);
                     total += count;
                 }
             }
@@ -95,7 +110,9 @@ public final class ClipboardImages {
                 default -> null;
             };
             if (extension == null) return null;
-            String id = UUID.randomUUID() + "." + extension;
+            StringBuilder hex = new StringBuilder(64);
+            for (byte b : hash.digest()) hex.append(Character.forDigit((b & 255) >>> 4, 16)).append(Character.forDigit(b & 15, 16));
+            String id = UUID.randomUUID() + "-" + hex + "." + extension;
             if (!temp.renameTo(file(context, id))) throw new IOException("Cannot store clipboard image");
             return id;
         } finally {
@@ -112,26 +129,31 @@ public final class ClipboardImages {
         return options;
     }
 
-    public static void thumbnail(TextView card, String id, int side) {
-        WeakReference<TextView> owner = new WeakReference<>(card);
+    /** Each preview view belongs to a single clip for its lifetime. */
+    public static void thumbnail(View card, String id, int side) {
+        WeakReference<View> owner = new WeakReference<>(card);
         File source = file(card.getContext(), id);
         PREVIEWS.execute(() -> {
             BitmapFactory.Options options = dimensions(source);
             if (options == null) return;
             options.inJustDecodeBounds = false;
             options.inSampleSize = 1;
-            while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > 192)
+            while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > 2 * side)
                 options.inSampleSize *= 2;
             Bitmap bitmap = BitmapFactory.decodeFile(source.getPath(), options);
             if (bitmap == null) return;
             MAIN.post(() -> {
-                TextView target = owner.get();
-                if (target == null || !target.isAttachedToWindow()) return;
+                View target = owner.get();
+                if (target == null) return;
+                if (target instanceof ImageView image) {
+                    image.setImageBitmap(bitmap);
+                    return;
+                }
                 BitmapDrawable drawable = new BitmapDrawable(target.getResources(), bitmap);
                 float scale = side / (float) Math.max(bitmap.getWidth(), bitmap.getHeight());
                 drawable.setBounds(0, 0, Math.max(1, Math.round(bitmap.getWidth() * scale)),
                         Math.max(1, Math.round(bitmap.getHeight() * scale)));
-                target.setCompoundDrawablesRelative(drawable, null, null, null);
+                ((TextView) target).setCompoundDrawablesRelative(drawable, null, null, null);
             });
         });
     }

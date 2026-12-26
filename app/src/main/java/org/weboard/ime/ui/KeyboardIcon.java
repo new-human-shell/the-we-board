@@ -11,7 +11,7 @@ import android.view.View;
 /** Draws the symbols used on function keys without relying on font glyphs. */
 @SuppressLint("ViewConstructor") // The keyboard creates every icon with an explicit kind and color.
 final class KeyboardIcon extends View {
-    enum Kind { MIC, WRITE, TRANSLATE, UNDO, GIF, SIGN, STICKER, EDIT, RESIZE, SCAN, SHARE, HAND, TOOLS, THEME, CHEVRON, SHIFT, BACKSPACE, GLOBE, SETTINGS, ENTER, SEARCH, SEND, DONE, EMOJI, HIDE, PRIVATE, PASTE }
+    enum Kind { MIC, WRITE, TRANSLATE, UNDO, GIF, SIGN, STICKER, EDIT, RESIZE, SCAN, SHARE, HAND, TOOLS, THEME, CHEVRON, SHIFT, BACKSPACE, GLOBE, SETTINGS, ENTER, SEARCH, SEND, DONE, EMOJI, HIDE, PRIVATE, PASTE, BACK }
 
     private final Kind icon;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -60,6 +60,11 @@ final class KeyboardIcon extends View {
         paint.setStyle(Paint.Style.STROKE);
         path.reset();
         switch (icon) {
+            case BACK:
+                canvas.drawLine(4, 12, 20, 12, paint);
+                path.moveTo(11, 5); path.lineTo(4, 12); path.lineTo(11, 19);
+                canvas.drawPath(path, paint);
+                break;
             case TOOLS:
                 if (expanded) {
                     canvas.drawLine(6, 6, 18, 18, paint);
@@ -185,12 +190,12 @@ final class KeyboardIcon extends View {
                 }
                 break;
             case GLOBE:
-                canvas.drawCircle(12, 12, 9, paint);
-                rectangle.set(8, 3, 16, 21);
+                paint.setStrokeWidth(1.9f);
+                canvas.drawCircle(12, 12, 9.6f, paint);
+                rectangle.set(7.7f, 2.4f, 16.3f, 21.6f);
                 canvas.drawOval(rectangle, paint);
-                canvas.drawLine(3, 12, 21, 12, paint);
-                rectangle.set(3, 3, 21, 16);
-                canvas.drawArc(rectangle, 20, 140, false, paint);
+                canvas.drawLine(3.2f, 8.4f, 20.8f, 8.4f, paint);
+                canvas.drawLine(3.2f, 15.6f, 20.8f, 15.6f, paint);
                 break;
             case SETTINGS:
                 paint.setStrokeWidth(4);

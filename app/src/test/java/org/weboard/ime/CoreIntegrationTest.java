@@ -4,6 +4,7 @@ import static org.junit.Assert.*;
 
 import android.app.Activity;
 import android.app.Application;
+import android.app.Dialog;
 import android.content.Context;
 import android.graphics.drawable.ColorDrawable;
 import android.media.AudioManager;
@@ -12,6 +13,7 @@ import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.PopupWindow;
@@ -35,6 +37,7 @@ import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.shadows.ShadowChoreographer;
+import org.robolectric.shadows.ShadowDialog;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -480,6 +483,68 @@ public class CoreIntegrationTest {
         requireDescription(panel, "q, hold for 1");
     }
 
+    @Test public void languageHoldsOpenAnAttachedChooserAndKeepBothIpaLayoutsDistinct() {
+        try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).setup()) {
+            preferences.shared().edit().putString(ImePreferences.ENABLED_LAYOUTS,
+                    "en-US,mul-chart,mul-qwerty,ja-JP").apply();
+            preferences.setActiveLayout("mul-chart");
+            List<String> actions = new ArrayList<>();
+            RecordingListener listener = new RecordingListener() {
+                @Override public void onLayout(String id) { actions.add(id); }
+                @Override public void onTool(String id) { actions.add(id); }
+                @Override public void onSwitchIme() { actions.add("system"); }
+            };
+            KeyboardPanel panel = new KeyboardPanel(controller.get(), listener);
+            controller.get().setContentView(panel);
+            layout(panel);
+            View globe = requireDescription(panel, "Switch keyboard. Hold to choose a keyboard");
+            pressAndRelease(globe, 150);
+            Dialog chooser = ShadowDialog.getLatestDialog();
+            assertTrue(chooser.isShowing());
+            assertEquals(WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG,
+                    chooser.getWindow().getAttributes().type);
+            assertEquals(panel.getWindowToken(), chooser.getWindow().getAttributes().token);
+            assertEquals(1, listener.holds);
+            assertTrue(actions.isEmpty());
+            View contents = chooser.getWindow().getDecorView();
+            assertTrue(requireDescription(contents, "International Phonetic Alphabet, IPA Chart").isSelected());
+            View alternate = requireDescription(contents, "International Phonetic Alphabet, QWERTY");
+            assertFalse(alternate.isSelected());
+            requireDescription(contents, "日本語, QWERTY");
+            assertNull(findDescription(contents, "Русский (Россия), Русская", View.class));
+            alternate.performClick();
+            assertEquals(List.of("mul-qwerty"), actions);
+            assertFalse(chooser.isShowing());
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+            View space = requireDescription(panel, "Space. Swipe left or right to move the cursor. Hold to switch keyboard.");
+            pressAndRelease(space, 150);
+            Dialog reopened = ShadowDialog.getLatestDialog();
+            assertTrue(reopened.isShowing());
+            assertEquals(0, listener.spaces);
+            ArrayList<View> matches = new ArrayList<>();
+            reopened.getWindow().getDecorView().findViewsWithText(matches,
+                    "Language settings", View.FIND_VIEWS_WITH_TEXT);
+            assertEquals(1, matches.size());
+            matches.get(0).performClick();
+            assertEquals(List.of("mul-qwerty", "languages"), actions);
+            assertFalse(reopened.isShowing());
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+
+            preferences.shared().edit().putString(ImePreferences.TOOLBAR_ORDER, "language_switcher").apply();
+            panel.reloadPreferences();
+            layout(panel);
+            requireDescription(panel, "Languages").performClick();
+            Dialog tools = ShadowDialog.getLatestDialog();
+            matches.clear();
+            tools.getWindow().getDecorView().findViewsWithText(matches,
+                    "System keyboards", View.FIND_VIEWS_WITH_TEXT);
+            assertEquals(1, matches.size());
+            matches.get(0).performClick();
+            assertEquals(List.of("mul-qwerty", "languages", "system"), actions);
+        }
+    }
+
     @Test public void overlappingThumbsCommitInContactOrderAndDisarmTheOldHold() {
         try (ActivityController<Activity> controller = Robolectric.buildActivity(Activity.class).setup()) {
             RecordingListener listener = new RecordingListener();
@@ -535,6 +600,22 @@ public class CoreIntegrationTest {
         touch(mic, MotionEvent.ACTION_UP);
         assertEquals(List.of("settings", "voice"), actions);
         assertEquals(4, listener.sounds.size());
+    }
+
+    @Test public void globeTicksAtContactBeforeSwitchingLayout() {
+        List<String> layouts = new ArrayList<>();
+        RecordingListener listener = new RecordingListener() {
+            @Override public void onLayout(String id) { layouts.add(id); }
+        };
+        KeyboardPanel panel = new KeyboardPanel(application, listener);
+        layout(panel);
+        View globe = requireDescription(panel, "Switch keyboard. Hold to choose a keyboard");
+        touch(globe, MotionEvent.ACTION_DOWN);
+        assertEquals(List.of(-1), listener.sounds);
+        assertTrue(layouts.isEmpty());
+        touch(globe, MotionEvent.ACTION_UP);
+        assertEquals(1, layouts.size());
+        assertEquals(List.of(-1), listener.sounds);
     }
 
     @Test public void suggestionTapTicksOnceAndScrollCancellationStaysQuiet() {

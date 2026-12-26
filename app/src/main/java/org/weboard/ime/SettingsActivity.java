@@ -128,12 +128,38 @@ public final class SettingsActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        if (settingsSection == null) renderPage();
+        if (preferences.bool(ScreenshotClipboard.ENABLED, false) && !ScreenshotClipboard.granted(this))
+            ScreenshotClipboard.setEnabled(this, false);
+        if (settingsSection == null || settingsSection == Section.CLIPBOARD) renderPage();
         if (trialEditor != null) {
             updateTrialStatus();
             if (trialEditor.hasFocus()) trialEditor.post(() -> {
                 if (trialEditor != null && trialEditor.hasFocus()) showKeyboard(trialEditor);
             });
+        }
+    }
+
+    private static final int PHOTO_PERMISSION = 4317;
+
+    void setSaveScreenshots(boolean enabled) {
+        if (enabled && !ScreenshotClipboard.granted(this)) {
+            requestPermissions(ScreenshotClipboard.permissions(), PHOTO_PERMISSION);
+        } else {
+            ScreenshotClipboard.setEnabled(this, enabled);
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != PHOTO_PERMISSION) return;
+        boolean granted = ScreenshotClipboard.granted(this);
+        ScreenshotClipboard.setEnabled(this, granted);
+        if (settingsSection == Section.CLIPBOARD) renderPage();
+        if (!granted && !isFinishing()) {
+            new android.app.AlertDialog.Builder(this).setMessage("Allow access to all photos to save new screenshots automatically.")
+                    .setPositiveButton("Photo permissions", (d, w) -> startActivity(new Intent(
+                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))))
+                    .setNegativeButton("Keep off", null).show();
         }
     }
 
