@@ -49,10 +49,12 @@ public final class UpgradeCheck extends Instrumentation {
             info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
                     | AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS;
             device.setServiceInfo(info);
-            if (phase.equals("typing") || phase.equals("clipboard") || phase.equals("gear")) {
+            if (phase.equals("typing") || phase.equals("clipboard") || phase.equals("gear") || phase.equals("ranking") || phase.equals("images") || phase.equals("image-history")) {
                 if (phase.equals("typing")) verifyCorrectionAndUndo();
                 else if (phase.equals("clipboard")) verifyClipboard();
-                else verifyGear();
+                else if (phase.equals("gear")) verifyGear();
+                else if (phase.equals("ranking")) verifyRanking();
+                else verifyImages(phase.equals("images"));
                 result.putString("result", "PASS " + phase);
                 finish(Activity.RESULT_OK, result);
                 return;
@@ -153,6 +155,109 @@ public final class UpgradeCheck extends Instrumentation {
             byte[] buffer = new byte[8192];
             for (int read; (read = input.read(buffer)) >= 0;) out.write(buffer, 0, read);
         }
+    }
+
+    private void enterCake() {
+        step = "type Cake at sentence start";
+        fillEditor("");
+        AccessibilityNodeInfo c = find(IME, BOARD, n -> "c".equalsIgnoreCase(str(n.getText())), false);
+        if ("c".equals(str(c.getText()))) {
+            tap(find(IME, BOARD, n -> "Shift".equals(str(n.getContentDescription())), false));
+        }
+        typeLetters("cake");
+        step = "read the literal Cake before choosing a suggestion";
+        find(APP, PROBE, n -> n.isEditable() && "Cake".equals(str(n.getText())), false);
+    }
+
+    private void verifyRanking() throws Exception {
+        openEditor();
+        enterCake();
+        String[] expected = {"Cake", "Came", "🍰", "🎂"};
+        step = "find the four inline suggestions";
+        List<Rect> locations = new ArrayList<>();
+        for (String label : expected) {
+            AccessibilityNodeInfo suggestion = find(IME, BOARD, n -> label.equals(str(n.getText())), false);
+            Rect bounds = new Rect();
+            suggestion.getBoundsInScreen(bounds);
+            check(!bounds.isEmpty(), "empty inline bounds for " + label);
+            if (!locations.isEmpty()) {
+                Rect previous = locations.get(locations.size() - 1);
+                check(previous.right <= bounds.left && previous.top < bounds.bottom && bounds.top < previous.bottom,
+                        "unexpected order/row: " + label + " at " + bounds + " after " + previous);
+            }
+            locations.add(bounds);
+        }
+        report("inline order without scrolling or opening the menu: Cake, Came, 🍰, 🎂");
+        takeScreenshot("cake-inline.png");
+        step = "tap slice of cake";
+        tap(find(IME, BOARD, n -> "🍰".equals(str(n.getText())), false));
+        find(APP, PROBE, n -> n.isEditable() && "🍰".equals(str(n.getText())), false);
+        report("choosing 🍰 replaced the entire Cake token");
+        enterCake();
+        step = "commit Cake with space";
+        find(IME, BOARD, n -> "Came".equals(str(n.getText())), false);
+        tap(find(IME, BOARD, n -> str(n.getContentDescription()).startsWith("Space."), false));
+        find(APP, PROBE, n -> n.isEditable() && "Cake ".equals(str(n.getText())), false);
+        report("Space preserved Cake literally");
+    }
+
+    private void verifyImages(boolean quickSupported) throws Exception {
+        openEditor();
+        fillEditor("");
+        step = "copy a private PNG URI from the external app";
+        tap(find(APP, PROBE, n -> "Copy test PNG".equalsIgnoreCase(str(n.getText())), false));
+        if (quickSupported) {
+            step = "find quick image paste";
+            AccessibilityNodeInfo quick = find(IME, BOARD, n -> "Paste copied image".equals(str(n.getContentDescription())), false);
+            verifyThumbnail(quick);
+            takeScreenshot("image-quick.png");
+            tap(quick);
+            expectImage(1);
+        }
+        step = "open image history";
+        tap(find(IME, BOARD, n -> "Keyboard tools".equals(str(n.getContentDescription())), false));
+        tap(find(IME, BOARD, n -> "Clipboard".equals(str(n.getContentDescription())), false));
+        step = "find saved image";
+        AccessibilityNodeInfo card = find(IME, BOARD, n -> "Clipboard image".equals(str(n.getText()))
+                || "Clipboard image".equals(str(n.getContentDescription())), false);
+        verifyThumbnail(card);
+        takeScreenshot("image-history.png");
+        tap(card);
+        expectImage(quickSupported ? 2 : 1);
+        report("saved thumbnail showed the copied PNG pixels; selection granted the rich editor access to identical PNG bytes");
+    }
+
+    private void expectImage(int number) {
+        step = "verify granted PNG bytes in external rich editor";
+        String expected = "WeBoard PNG received " + number + " with matching bytes and grant";
+        find(APP, PROBE, n -> expected.equals(str(n.getText())), false);
+    }
+
+    private void verifyThumbnail(AccessibilityNodeInfo image) {
+        Rect bounds = new Rect();
+        image.getBoundsInScreen(bounds);
+        long deadline = SystemClock.uptimeMillis() + 8000;
+        while (SystemClock.uptimeMillis() < deadline) {
+            Bitmap screenshot = device.takeScreenshot();
+            if (screenshot != null) {
+                boolean pink = false, green = false;
+                for (int y = Math.max(0, bounds.top); y < Math.min(bounds.bottom, screenshot.getHeight()); y += 2) {
+                    for (int x = Math.max(0, bounds.left); x < Math.min(bounds.right, screenshot.getWidth()); x += 2) {
+                        int color = screenshot.getPixel(x, y);
+                        int r = (color >>> 16) & 255, g = (color >>> 8) & 255, b = color & 255;
+                        pink |= r > 235 && g < 30 && Math.abs(b - 184) < 22;
+                        green |= r < 20 && Math.abs(g - 219) < 22 && Math.abs(b - 131) < 22;
+                        if (pink && green) {
+                            screenshot.recycle();
+                            return;
+                        }
+                    }
+                }
+                screenshot.recycle();
+            }
+            SystemClock.sleep(100);
+        }
+        throw new AssertionError("source image pixels missing from rendered thumbnail " + bounds);
     }
 
     private void verifyClipboard() throws Exception {

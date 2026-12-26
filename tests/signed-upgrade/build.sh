@@ -8,7 +8,7 @@ android=${ANDROID_HOME:?}/platforms/android-35/android.jar
 tools=$ANDROID_HOME/build-tools/35.0.0
 mkdir -p "$out/classes" "$out/dex"
 "$tools/aapt2" link -o "$out/unsigned.apk" --manifest "$src/AndroidManifest.xml" -I "$android"
-javac -source 8 -target 8 -Xlint:-options -cp "$android" -d "$out/classes" "$src/Editor.java" "$src/UpgradeCheck.java"
+javac -source 8 -target 8 -Xlint:-options -cp "$android" -d "$out/classes" "$src/Editor.java" "$src/ImageSource.java" "$src/UpgradeCheck.java"
 jar cf "$out/classes.jar" -C "$out/classes" .
 "$tools/d8" --min-api 26 --lib "$android" --output "$out/dex" "$out/classes.jar"
 (cd "$out/dex" && zip -q "$out/unsigned.apk" classes.dex)

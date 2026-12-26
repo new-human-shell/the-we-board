@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# On a fresh emulator: run.sh OLD_SIGNED.apk NEW_SIGNED.apk PROBE.apk [--clipboard]
+# On a fresh emulator: run.sh OLD_SIGNED.apk NEW_SIGNED.apk PROBE.apk [--clipboard] [--ranking]
 set -euo pipefail
 old=$1 new=$2 probe=$3
 pkg=org.weboard.ime.preview
@@ -48,4 +48,16 @@ if [[ "${4:-}" == --clipboard ]]; then
     done
     phase clipboard
     adb exec-out run-as org.weboard.upgradecheck cat files/pinned-clipboard.png > upgrade-pinned-clipboard.png
+fi
+if [[ "${5:-}" == --ranking ]]; then
+    phase ranking
+    adb exec-out run-as org.weboard.upgradecheck cat files/cake-inline.png > upgrade-cake-inline.png
+    phase images
+    for name in quick history; do
+        adb exec-out run-as org.weboard.upgradecheck cat "files/image-$name.png" > "upgrade-image-$name.png"
+    done
+fi
+if [[ "${5:-}" == --history-image ]]; then
+    phase image-history
+    adb exec-out run-as org.weboard.upgradecheck cat files/image-history.png > upgrade-image-history.png
 fi
