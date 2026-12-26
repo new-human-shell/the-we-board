@@ -146,7 +146,7 @@ public final class UpgradeCheck extends Instrumentation {
     }
 
     private void saveVibrationHistory(String when) throws Exception {
-        File path = new File(getContext().getExternalFilesDir(null), "gear-" + when + ".log");
+        File path = new File(getContext().getFilesDir(), "gear-" + when + ".log");
         try (ParcelFileDescriptor fd = device.executeShellCommand("dumpsys vibrator");
                 ParcelFileDescriptor.AutoCloseInputStream input = new ParcelFileDescriptor.AutoCloseInputStream(fd);
                 FileOutputStream out = new FileOutputStream(path)) {
@@ -193,7 +193,7 @@ public final class UpgradeCheck extends Instrumentation {
     private void takeScreenshot(String filename) throws Exception {
         Bitmap screenshot = device.takeScreenshot();
         check(screenshot != null, "capture device screenshot");
-        try (FileOutputStream image = new FileOutputStream(new File(getContext().getExternalFilesDir(null), filename))) {
+        try (FileOutputStream image = new FileOutputStream(new File(getContext().getFilesDir(), filename))) {
             check(screenshot.compress(Bitmap.CompressFormat.PNG, 100, image), "write device screenshot");
         } finally {
             screenshot.recycle();
