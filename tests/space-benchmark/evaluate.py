@@ -10,14 +10,14 @@ from freeze import EXPECTED, HERE, OLDER_SUITE
 
 GUARD_SHA = '1f042d86dcaa9dc2fc9b868569e7f731084223b359966ad6471c52a2f46ac5bf'
 
-def main():
+def main(valid_hashes=(*EXPECTED.values(), GUARD_SHA)):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', type=Path, required=True)
     parser.add_argument('--cases', type=Path, required=True)
     parser.add_argument('--out', type=Path, required=True)
     args = parser.parse_args()
     digest = hashlib.sha256(args.cases.read_bytes()).hexdigest()
-    if digest not in (*EXPECTED.values(), GUARD_SHA):
+    if digest not in valid_hashes:
         raise ValueError(f'Unexpected partition hash {digest}')
     app = args.source.resolve() / 'app/src/main'
     core = args.source.resolve() / 'core/src/main/java'

@@ -1,0 +1,16 @@
+# Exact text a user deliberately ends with Space, grouped by usage. Used only at final freeze.
+abbreviation|the next|appt|mtg|tues|weds|thurs|fri|sat|mins|hrs
+abbreviation|in the|dept|bldg|govt|mgmt|acct|asst|attn|assoc|intl|misc|exec|comm
+abbreviation|by the|prof|doc|pres|sen|rep|gov|hon|capt|cmdr|cpl
+abbreviation|the project|spec|specs|diag|config|configs|req|reqs|impl|deps|ver|diff|env
+abbreviation|on the|sub|uni|grad|loc|rec|comp|pref|demo|info|promo|temp
+chat|yeah I|dunno|wanna|gonna|kinda|sorta|gotta|prolly|supposably
+chat|we can|unsub|unmute|remix|repost|resend|rejoin|rehash|unsend|retweet
+chat|see you|tmrw|tmr|tonite|l8r|tomoz|laters|tues|wed|thurs|fri
+chat|I said|omw|wyd|nvm|ngl|ikr|tbh|hbu|imho|fwiw|bruv|nah|nope|yup|kthx|thx|pls|ppl
+technical|the function|fileno|fdopen|isatty|lseek|fsync|munmap|mremap|msync|strchr|strtok|strcmp|strtol|atoi|atof|sscanf|snprintf|strdup|isalpha|toupper|tolower
+technical|call the|calloc|fseek|ftell|fread|fwrite|fopen|fclose|opendir|readdir|recv|sendmsg|mkfifo|mktemp|setuid|setgid|setenv
+technical|type in|lsblk|lsmod|ipctl|ifconfig|dhclient|strace|ltrace|dmesg|rsync|umask|umount|chgrp|unrar|pacman|mkinitcpio
+technical|check the|dirfd|ino|argc|argv|environ|stdin|stdout|stderr|termios|sysctl|sysfs|procfs|tty|pty|varint|utf|src|dst|ctx
+profanity|what a|shitbag|shitlord|shitheel|dickwad|dickweed|dickhead|fucknut|fuckwad|fuckface|fuckwit|fuckhead|arsehole|arsehat|jackass|asshat|asswipe|assclown|asshole|pisshead|turd
+profanity|this is|bullshite|horseshit|batshit|shitshow|fuckery|bullshit|dogshit|apeshit|chickenshit|fucked|fucking|shitty|fucky
