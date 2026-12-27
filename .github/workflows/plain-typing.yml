@@ -1,0 +1,89 @@
+name: Plain typing on Android
+on:
+  push:
+    branches: [verify/weboard-plain-typing]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Exercise typing, conversions, dictation and correction
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+          ./gradlew :app:testDebugUnitTest --tests org.weboard.ime.CompositionTest --tests org.weboard.ime.DictationSessionTest --tests org.weboard.ime.data.TypingQualityTest
+      - if: failure()
+        run: grep -A15 '<failure' app/build/test-results/testDebugUnitTest/TEST-*.xml || true
+  editor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Build optimized We Board and a standalone editor
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+          make optimized-apk
+          android="$ANDROID_HOME/platforms/android-35/android.jar"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir -p probe/classes probe/dex
+          javac -source 8 -target 8 -Xlint:-options -cp "$android" -d probe/classes tests/plain-typing/PlainTyping.java
+          cd probe
+          cat > AndroidManifest.xml <<'MANIFEST'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.weboard.typingprobe">
+            <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="30"/>
+            <application android:label="Typing probe">
+              <activity android:name=".PlainTyping$Editor" android:exported="true"/>
+            </application>
+            <instrumentation android:name=".PlainTyping" android:targetPackage="org.weboard.typingprobe"/>
+          </manifest>
+          MANIFEST
+          "$tools/aapt2" link -o unsigned.apk --manifest AndroidManifest.xml -I "$android"
+          jar cf classes.jar -C classes .
+          "$tools/d8" --min-api 26 --lib "$android" --output dex classes.jar
+          (cd dex && zip -q ../unsigned.apk classes.dex)
+          "$tools/zipalign" -f 4 unsigned.apk aligned.apk
+          "$tools/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --out probe.apk aligned.apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: |
+            adb install -t build/weboard-optimized.apk
+            adb install -t probe/probe.apk
+            adb shell settings put secure show_ime_with_hard_keyboard 1
+            adb shell settings put secure spell_checker_enabled 0
+            adb shell ime enable org.weboard.ime/.WeboardService
+            adb shell ime set org.weboard.ime/.WeboardService
+            adb shell am instrument -w org.weboard.typingprobe/.PlainTyping | tee typing.log
+            grep -F 'INSTRUMENTATION_RESULT: result=PASS' typing.log
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: typing-result
+          path: typing.log
+          if-no-files-found: ignore
