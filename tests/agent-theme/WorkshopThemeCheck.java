@@ -83,20 +83,42 @@ public final class WorkshopThemeCheck extends Instrumentation {
         tap(find(n -> "Connect agent".equals(value(n)), true));
         step = "read Agent workshop";
         find(n -> "Agent workshop".equalsIgnoreCase(value(n)), false);
+        // The DOM can enter the accessibility tree before the cold WebView
+        // presents it and before the local account status finishes its first layout.
+        find(n -> "Connect ChatGPT".equalsIgnoreCase(value(n)), false);
+        SystemClock.sleep(1400);
         screenshot("workshop");
         step = "expand signed-out account disclosure";
-        tap(find(n -> "Connect ChatGPT".equalsIgnoreCase(value(n)), true));
-        find(n -> "Continue with ChatGPT".equalsIgnoreCase(value(n)), true);
+        webClick("Connect ChatGPT");
+        step = "verify expanded browser sign-in controls";
+        find(n -> "Continue with ChatGPT".equalsIgnoreCase(value(n)), false);
         screenshot("account");
         step = "dismiss workshop into My tools";
-        tap(find(n -> "Done".equalsIgnoreCase(value(n)), false));
+        webClick("Done");
         find(n -> "My tools".equalsIgnoreCase(value(n)), false);
         AccessibilityNodeInfo open = find(n -> "Connect agent".equalsIgnoreCase(value(n)), true);
         screenshot("my-tools");
         step = "reopen workshop from My tools";
-        tap(open);
+        webClick("Connect agent");
         find(n -> "Agent workshop".equalsIgnoreCase(value(n)), false);
+        SystemClock.sleep(750);
         screenshot("reopened");
+    }
+
+    private void webClick(String label) {
+        AccessibilityNodeInfo leaf = find(n -> label.equalsIgnoreCase(value(n)), false);
+        for (AccessibilityNodeInfo node = leaf; node != null; node = node.getParent()) {
+            if (node.isClickable()) {
+                node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId());
+                SystemClock.sleep(200);
+                if (node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    SystemClock.sleep(350);
+                    return;
+                }
+                break;
+            }
+        }
+        tap(leaf);
     }
 
     private String value(AccessibilityNodeInfo n) {
