@@ -65,14 +65,16 @@ jobs:
           disable-animations: true
           script: |
             adb install baseline/previous.apk
-            adb shell ime enable org.weboard.ime.preview/org.weboard.ime.WeboardService
-            adb shell ime set org.weboard.ime.preview/org.weboard.ime.WeboardService
+            adb shell dumpsys package org.weboard.ime.preview | grep -F versionName=1.15.2
             adb install -r update.apk
             adb install -t probe/probe.apk
             adb shell settings put secure show_ime_with_hard_keyboard 1
             adb shell settings put secure spell_checker_enabled 0
-            adb shell ime enable org.weboard.ime.preview/org.weboard.ime.WeboardService
-            adb shell ime set org.weboard.ime.preview/org.weboard.ime.WeboardService
+            adb shell dumpsys package org.weboard.ime.preview | grep -F versionName=1.15.3
+            for i in $(seq 1 30); do adb shell ime list -a -s | grep -F 'org.weboard.ime.preview/' && break; sleep 1; done
+            adb shell ime list -a -s
+            ime=$(adb shell ime list -a -s | tr -d '\r' | grep '^org.weboard.ime.preview/' | head -1); test -n "$ime" && adb shell ime enable "$ime" && adb shell ime set "$ime"
+            adb shell settings get secure default_input_method | grep -F 'org.weboard.ime.preview/'
             adb shell am instrument -w org.weboard.typingprobe/.PlainTyping | tee typing.log
             grep -F 'INSTRUMENTATION_RESULT: result=PASS' typing.log
       - if: always()
