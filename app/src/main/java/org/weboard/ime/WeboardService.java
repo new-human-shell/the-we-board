@@ -119,7 +119,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
     private TypingModel typing;
     private EmojiSuggestions emojiSuggestions;
     private String layout;
-    private String previousWord = "";
+    private String olderWord = "", previousWord = "";
     private boolean dictionaryMode;
     private boolean suppressCorrections;
     private boolean selectWhenReady;
@@ -143,7 +143,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
     }
 
     private void clearContext() {
-        previousWord = corrected = original = "";
+        olderWord = previousWord = corrected = original = "";
         reverted = suggestedSpace = false;
         selectWhenReady = false;
     }
@@ -424,6 +424,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         corrected = "";
         suggestedSpace = directLetter = false;
         lastSpaceTap = -1;
+        clearContext();
         commitLiteral(connection, text);
         if (shiftState == 1) {
             shiftState = 0;
@@ -479,7 +480,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         }
         if (boundary > 0 && !matches) {
             // The phrase no longer matches. Keep its completed words and look up the current word.
-            previousWord = lastWord(composing.substring(0, boundary - 1));
+            rememberWords(composing.substring(0, boundary - 1));
             composing.delete(0, boundary);
             displayed = displayed.substring(boundary);
             appendReading(connection, text);
@@ -530,7 +531,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
             String committed = corrected;
             corrected = "";
             if (editor.replace(connection, committed, original)) {
-                previousWord = "";
+                olderWord = previousWord = "";
                 lastSpaceTap = -1;
                 composing.append(original);
                 displayed = original;
@@ -539,7 +540,8 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
                 return;
             }
         }
-        clearContext();
+        if (composing.length() == 0) clearContext();
+        else reverted = suggestedSpace = selectWhenReady = false;
         directLetter = false;
         lastSpaceTap = -1;
         if (composing.length() > 0) {
@@ -632,6 +634,14 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         return text.substring(text.lastIndexOf(' ') + 1);
     }
 
+    // Retain only the last two words committed by this keyboard, within this editor session.
+    private void rememberWords(String text) {
+        if (text.isEmpty()) return;
+        int last = text.lastIndexOf(' ');
+        olderWord = last < 0 ? previousWord : text.substring(text.lastIndexOf(' ', last - 1) + 1, last);
+        previousWord = text.substring(last + 1);
+    }
+
     private boolean canCorrect() {
         return !sensitive && !numeric && !rawMode && !suppressCorrections && !reverted
                 && !Conversion.supports(layout) && preferences.autoCorrect();
@@ -665,17 +675,22 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
 
     private boolean finishWord(InputConnection connection, String suffix) {
         Candidate replacement = correction();
-        previousWord = suffix.equals(" ") ? lastWord(composing.toString()) : "";
-        if (replacement == null) return commitLiteral(connection, suffix);
         String typed = composing.toString();
-        String output = typed.substring(0, typed.lastIndexOf(' ') + 1) + replacement.output + suffix;
+        if (!suffix.equals(" ")) olderWord = previousWord = "";
+        if (replacement == null) {
+            boolean committed = commitLiteral(connection, suffix);
+            if (committed && suffix.equals(" ")) rememberWords(typed);
+            return committed;
+        }
+        String word = typed.substring(0, typed.lastIndexOf(' ') + 1) + replacement.output;
+        String output = word + suffix;
         if (!editor.replace(connection, displayed, output)) {
-            previousWord = "";
+            olderWord = previousWord = "";
             return commitLiteral(connection, suffix);
         }
         original = typed;
         corrected = output;
-        if (suffix.equals(" ")) previousWord = replacement.output;
+        if (suffix.equals(" ")) rememberWords(word);
         resetComposition();
         return true;
     }
@@ -690,7 +705,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
             editor.replace(connection, expected, previousWord);
         }
         suggestedSpace = false;
-        previousWord = "";
+        olderWord = previousWord = "";
         if (punctuation) finishWord(connection, preferences.autoSpace() ? text + " " : text);
         else commitLiteral(connection, text);
     }
@@ -709,7 +724,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         InputConnection connection = getCurrentInputConnection();
         if (connection == null) return;
         feedback(AudioManager.FX_KEYPRESS_RETURN);
-        corrected = previousWord = "";
+        corrected = olderWord = previousWord = "";
         directLetter = false;
         EditorInfo info = getCurrentInputEditorInfo();
         if (info != null && (info.imeOptions & EditorInfo.IME_FLAG_NO_ENTER_ACTION) == 0) {
@@ -758,7 +773,8 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
             return;
         }
         corrected = "";
-        previousWord = candidate.word ? candidate.output : "";
+        if (candidate.word) rememberWords(prefix + candidate.output);
+        else olderWord = previousWord = "";
         suggestedSpace = candidate.word;
         if (mapping && dictionary() && repository != null && !noLearning && !preferences.incognito()) {
             repository.recordSelection(candidate);
@@ -813,7 +829,10 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         pendingLookup = null;
         final String language = layout;
         final int boundary = query.lastIndexOf(' ') + 1;
-        final String context = boundary == 0 ? previousWord : lastWord(query.substring(0, boundary - 1));
+        final String completed = boundary == 0 ? "" : query.substring(0, boundary - 1);
+        int split = completed.lastIndexOf(' ');
+        final String context = boundary == 0 ? previousWord : completed.substring(split + 1);
+        final String older = boundary == 0 ? olderWord : split < 0 ? previousWord : lastWord(completed.substring(0, split));
         final boolean dictionary = dictionary();
         final boolean convert = Conversion.supports(language);
         final boolean showWords = preferences.showSuggestions();
@@ -840,7 +859,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
             Map<String, Integer> usage = ranking == null ? null : ranking.usageSnapshot();
             String token = query.substring(boundary);
             List<Candidate> words = predict
-                    ? typing.suggest(language, "te-IN".equals(language) ? KeyRows.telugu(token) : token, context)
+                    ? typing.suggest(language, "te-IN".equals(language) ? KeyRows.telugu(token) : token, older, context)
                     : Collections.emptyList();
             List<Candidate> mappings = dictionary
                     ? currentEngine.lookup(query, prefixes, caseSensitive, usage, disabled) : Collections.emptyList();

@@ -36,22 +36,32 @@ def fold(word):
     return word
 
 
-def read_words(tag):
+def read_words(tag, excluded=None):
     if tag == 'te-IN':
         for line in fetch("te.txt", FREQUENCIES + "/te/te_full.txt").decode().splitlines():
             word, frequency = line.rsplit(" ", 1)
             if re.fullmatch(r'[ఀ-౿]+', word):
                 yield word, int(50 + 12 * math.log2(int(frequency)))
         return
-    language = 'en_US' if tag == 'en-US' else tag.split('-')[0]
+    language = {'en-US': 'en_US', 'en-GB': 'en_GB'}.get(tag, tag.split('-')[0])
     name = f"{language}_wordlist.combined.gz"
     encoded = fetch(name + ".b64", f"{AOSP}/dictionaries/{name}?format=TEXT")
     for line in gzip.decompress(base64.b64decode(encoded)).decode().splitlines():
-        if "possibly_offensive=true" in line or "not_a_word=true" in line:
-            continue
         match = re.match(r" word=([\w']+),f=(\d+),", line)
-        if match and int(match[2]) >= 26 and match[1].replace("'", "").isalpha():
-            yield match[1], int(match[2])
+        if "not_a_word=true" in line:
+            if excluded is not None and match:
+                excluded.add(fold(match[1]))
+            continue
+        if not match or not match[1].replace("'", "").isalpha():
+            continue
+        frequency = int(match[2])
+        # LatinIME sometimes zeroed an otherwise frequent word because of this tag.
+        if "possibly_offensive=true" in line:
+            original = re.search(r",originalFreq=(\d+)", line)
+            if original:
+                frequency = max(frequency, int(original[1]))
+        if frequency >= 26:
+            yield match[1], frequency
 
 
 def english_dialogue():
@@ -64,15 +74,40 @@ def dialogue_weight(weight, count):
     return round(0.4 * weight + 0.6 * (15 + 8 * math.log2(count))) if count else weight
 
 
+def build_soundalikes():
+    # REP entries are the English Hunspell dictionary's spelling suggestions.
+    revision = '208a9fd80b2a182fe20f224cd615119c6323ae2e'
+    source = f'https://raw.githubusercontent.com/LibreOffice/dictionaries/{revision}/en/'
+    affixes = fetch('en_US.aff', source + 'en_US.aff').decode()
+    pairs = set(re.findall(r'^REP ([a-z]+) ([a-z]+)$', affixes, re.MULTILINE))
+    if not pairs:
+        raise ValueError('Missing English spelling replacements')
+    (DEST / 'english-soundalikes.tsv').write_text(
+        ''.join(a + '\t' + b + '\n' for a, b in sorted(pairs)), encoding='ascii')
+    notice = fetch('README_en_US.txt', source + 'README_en_US.txt')
+    (DEST.parent / 'licenses/Hunspell-en-US-NOTICE.txt').write_bytes(
+        b'\n'.join(line.rstrip() for line in notice.splitlines()) + b'\n')
+
+
 def build(tag):
     words = {}
     pairs = collections.defaultdict(collections.Counter)
-    for word, frequency in read_words(tag):
+    excluded = set() if tag == 'en-US' else None
+    for word, frequency in read_words(tag, excluded):
         key = fold(word)
         if len(key) <= 30 and key not in words:
             words[key] = (word, frequency)
-        if len(words) == 110000:
-            break
+    if len(words) > 110000:
+        words = dict(sorted(words.items(), key=lambda row: -row[1][1])[:110000])
+
+    dialogue = english_dialogue() if tag == 'en-US' else {}
+    if tag == 'en-US':
+        # Retain established regional spellings on the US layout. Require both
+        # dictionary and dialogue evidence before expanding its vocabulary.
+        for word, frequency in read_words('en-GB'):
+            if (word.isascii() and word.islower() and 4 <= len(word) <= 30
+                    and word not in excluded and frequency >= 52 and dialogue.get(word, 0) >= 80):
+                words.setdefault(word, (word, frequency))
 
     if tag != 'te-IN':
         language = 'he' if tag == 'iw-IL' else tag.split('-')[0]
@@ -96,7 +131,6 @@ def build(tag):
 
     # Sorted by folded spelling, so exact matches and their completions are neighbours.
     # Preserve display spelling only when different. Empty trailing columns are optional.
-    dialogue = english_dialogue() if tag == 'en-US' else {}
     with (DEST / f'{tag}.tsv.gzip').open("wb") as raw, gzip.GzipFile(fileobj=raw, mode='wb', mtime=0) as output:
         for key, (word, weight) in sorted(words.items()):
             next_words = [words[k][0] for k, _ in pairs[key].most_common(8)] if key in pairs else []
@@ -110,5 +144,6 @@ if __name__ == '__main__':
     DEST.mkdir(exist_ok=True, parents=True)
     notice = fetch("AOSP.notice", f"{AOSP}/NOTICE?format=TEXT")
     (DEST.parent / "licenses/LatinIME-NOTICE.txt").write_bytes(base64.b64decode(notice))
+    build_soundalikes()
     for tag in ('en-US', 'iw-IL', 'el-GR', 'ru-RU', 'te-IN'):
         build(tag)

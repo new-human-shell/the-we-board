@@ -4,6 +4,7 @@ import android.content.Context;
 
 import org.weboard.core.Candidate;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -24,6 +25,8 @@ public final class TypingModel {
     interface Assets { InputStream open(String name) throws IOException; }
     private final Assets assets;
     private Words words;
+    private EnglishContext englishContext;
+    private String[][] soundalikes = new String[0][];
 
     public TypingModel(Context context) {
         this(context.getAssets()::open);
@@ -40,11 +43,18 @@ public final class TypingModel {
 
     /** An empty query requests likely next words. Only a confident autocorrection is marked exact. */
     public List<Candidate> suggest(String language, String query, String previousWord) {
+        return suggest(language, query, "", previousWord);
+    }
+
+    public List<Candidate> suggest(String language, String query, String olderWord, String previousWord) {
         if (query.length() > 30 || query.isEmpty() && (previousWord == null || previousWord.isEmpty())
                 || !load(language)) return Collections.emptyList();
         String[] next = words.after(previousWord);
-        Ranking ranking = new Ranking(query, false);
+        EnglishContext.Predictions context = englishContext == null ? null : englishContext.after(olderWord, previousWord);
+        Ranking ranking = new Ranking(query, false, context);
         if (query.isEmpty()) {
+            if (context != null) for (int i = 0; i < context.size(); i++)
+                ranking.offer(context.word(i), 64 - i, false);
             for (int i = 0; i < next.length; i++) ranking.offer(next[i], next.length - i, false);
             return ranking.finish();
         }
@@ -68,16 +78,39 @@ public final class TypingModel {
         for (int i = 0; i < next.length; i++) {
             String prediction = fold(next[i]);
             if (prediction.startsWith(key) && !prediction.equals(key)) {
-                ranking.offer(next[i], 245 - i * 10, false);
+                int score = context == null || context.size() == 0 ? 245 - i * 10 : 200 - i * 6;
+                ranking.offer(next[i], score, false);
+            }
+        }
+        if (context != null) for (int i = 0; i < context.size(); i++) {
+            String prediction = context.word(i);
+            String spelling = fold(prediction);
+            if (spelling.length() <= key.length()) continue;
+            int cost = contextPrefixCost(key, spelling);
+            if (cost >= 0) {
+                int score = 210 - i * 3 + context.strength(i) - cost - suffixCost * (spelling.length() - key.length());
+                ranking.offer(prediction, score, false);
             }
         }
         if (!language.equals("te-IN") && key.length() >= 2 && key.length() <= 22) {
-            corrections(key, !known, next, ranking);
+            // Fix an early mistap while the user is still halfway through a word.
+            // Completions are tap choices, independent of the full-word autocorrection search.
+            Ranking partials = words.spelling != null && !known && key.length() >= 3
+                    ? new Ranking(query, false, context) : null;
+            corrections(key, !known, next, ranking, partials);
             if (!known && words.spelling != null && key.length() == 4) {
                 nearbyPairs(key, next, ranking);
             }
             if (!known && words.spelling != null && key.length() >= 5 && !words.hasPrefix(start, key)) {
                 words.spelling.suggest(key, next, ranking);
+            }
+            if (!known && words.spelling != null && key.length() >= 4) {
+                soundalikes(key, next, ranking);
+                missingSpace(key, previousWord, ranking);
+            }
+            if (partials != null) {
+                for (int i = 0; i < partials.size; i++)
+                    ranking.offer(partials.results[i], partials.scores[i], false);
             }
         }
         return ranking.finish();
@@ -113,7 +146,7 @@ public final class TypingModel {
             return Collections.emptyList();
         }
         String key = fold(trail);
-        Ranking ranking = new Ranking(trail, true);
+        Ranking ranking = new Ranking(trail, true, null);
         String first = key.substring(0, 1);
         char last = key.charAt(key.length() - 1);
         Gesture input = new Gesture(), path = new Gesture();
@@ -149,9 +182,71 @@ public final class TypingModel {
         }
         try (InputStream input = assets.open("typing/" + language + ".tsv.gzip")) {
             words = new Words(language, input);
+            englishContext = words.spelling == null ? null : EnglishContext.load(assets);
+            soundalikes = words.spelling == null ? new String[0][] : loadSoundalikes();
             return true;
         } catch (IOException unavailable) {
             return false; // Missing language data must not prevent literal typing.
+        }
+    }
+
+    private String[][] loadSoundalikes() {
+        List<String[]> pairs = new ArrayList<>();
+        try (BufferedReader input = new BufferedReader(new InputStreamReader(
+                assets.open("typing/english-soundalikes.tsv"), StandardCharsets.US_ASCII))) {
+            String line;
+            while ((line = input.readLine()) != null) {
+                String[] pair = line.split("\t");
+                if (pair.length == 2 && !pair[0].isEmpty()) pairs.add(pair);
+            }
+        } catch (IOException unavailable) {
+            // Keyboard geometry and ordinary spelling corrections still work.
+        }
+        return pairs.toArray(new String[0][]);
+    }
+
+    // Match the typed letters against likely continuations before the word is finished.
+    private int contextPrefixCost(String key, String word) {
+        int at = 0;
+        while (at < key.length() && key.charAt(at) == word.charAt(at)) at++;
+        if (at == key.length()) return 0;
+        if (key.length() < 3) return -1;
+        int tail = key.length() - at - 1;
+        char typed = key.charAt(at);
+        if (tail > 0 && typed == word.charAt(at + 1) && key.charAt(at + 1) == word.charAt(at)
+                && key.regionMatches(at + 2, word, at + 2, tail - 1)) return 40;
+        if (words.keyboard.near(typed, word.charAt(at)) && key.regionMatches(at + 1, word, at + 1, tail)) return 58;
+        if (key.regionMatches(at + 1, word, at, tail)) return at > 0 && typed == key.charAt(at - 1) ? 40 : 75;
+        return key.regionMatches(at, word, at + 1, tail + 1) ? 60 : -1;
+    }
+
+    // A single sound substitution can span several letters (e.g. "fone" → "phone").
+    // Offer it for selection; a pronunciation match alone cannot change text on space.
+    private void soundalikes(String key, String[] next, Ranking ranking) {
+        for (String[] pair : soundalikes) {
+            for (int at = key.indexOf(pair[0]); at >= 0; at = key.indexOf(pair[0], at + 1)) {
+                String spelling = key.substring(0, at) + pair[1] + key.substring(at + pair[0].length());
+                correction(spelling, 54, false, next, ranking, null);
+            }
+        }
+    }
+
+    private void missingSpace(String key, String previousWord, Ranking ranking) {
+        for (int cut = 1; cut < key.length(); cut++) {
+            String left = key.substring(0, cut), right = key.substring(cut);
+            if (left.length() == 1 && !left.equals("a") && !left.equals("i") || right.length() < 2) continue;
+            int first = words.lowerBound(left), second = words.lowerBound(right);
+            if (!words.matches(first, left) || !words.matches(second, right)) continue;
+            int weight = Math.min(words.weight(first), words.weight(second));
+            if (weight < 80) continue;
+            String a = words.display(first), b = words.display(second);
+            if (Character.isUpperCase(b.charAt(0)) || Character.isUpperCase(a.charAt(0)) && !a.equals("I")) continue;
+            int evidence = englishContext.after(previousWord, a).bonus(b);
+            if (key.length() < 7 && evidence < 7) continue;
+            int score = weight - 55 + evidence;
+            // A competing but unobserved split can be offered, never applied automatically.
+            boolean automatic = key.length() >= 5 && evidence >= 22 && weight >= 115;
+            ranking.offer(a + " " + b, score, automatic, false, 28);
         }
     }
 
@@ -164,7 +259,7 @@ public final class TypingModel {
     }
 
     /** Search one edit from the typed spelling, bounding work by keyboard size and word length. */
-    private void corrections(String key, boolean unknown, String[] next, Ranking result) {
+    private void corrections(String key, boolean unknown, String[] next, Ranking result, Ranking partials) {
         boolean auto = unknown && key.length() >= 3;
         boolean knownEnglish = !unknown && words.spelling != null;
         for (int i = 0; i <= key.length(); i++) {
@@ -183,7 +278,7 @@ public final class TypingModel {
                     default -> false;
                 };
                 correction(left + "'" + right, contraction ? (unknown ? -60 : -290) : 0,
-                        contraction || !english && unknown, next, result);
+                        contraction || !english && unknown, next, result, partials);
             }
             if (key.length() < 3) continue;
             if (i < key.length()) {
@@ -191,10 +286,10 @@ public final class TypingModel {
                 String rest = right.substring(1);
                 if (!knownEnglish) {
                     boolean doubled = i > 0 && key.charAt(i - 1) == typed;
-                    correction(left + rest, doubled ? 22 : 75, auto && (doubled && (i != 1 || key.length() > 4) || key.length() >= 5 && (words.spelling == null || i < key.length() - 1)), next, result);
+                    correction(left + rest, doubled ? 22 : 75, auto && (doubled && (i != 1 || key.length() > 4) || key.length() >= 5 && (words.spelling == null || i < key.length() - 1)), next, result, partials);
                 }
                 if (!rest.isEmpty() && typed != rest.charAt(0)) {
-                    correction(left + rest.charAt(0) + typed + rest.substring(1), knownEnglish ? 42 : 24, auto, next, result);
+                    correction(left + rest.charAt(0) + typed + rest.substring(1), knownEnglish ? 42 : 24, auto, next, result, partials);
                 }
                 for (char c : words.keyboard.letters) {
                     if (typed == c) continue;
@@ -202,13 +297,13 @@ public final class TypingModel {
                     // For a valid word, a neighboring-key alternative competes with
                     // suffix completions on frequency and context, only as a manual choice.
                     if (knownEnglish && !close) continue;
-                    correction(left + c + rest, close ? 54 : 96, close && auto, next, result);
+                    correction(left + c + rest, close ? 54 : 96, close && auto, next, result, partials);
                 }
             }
             if (!knownEnglish && key.length() >= 4) {
                 for (char c : words.keyboard.letters) {
                     boolean doubled = i > 0 && key.charAt(i - 1) == c;
-                    correction(left + c + right, doubled ? 15 : 64, auto && i < key.length(), next, result);
+                    correction(left + c + right, doubled ? 15 : 64, auto && i < key.length(), next, result, partials);
                 }
             }
         }
@@ -226,7 +321,7 @@ public final class TypingModel {
                     for (char b : words.keyboard.letters) {
                         if (b == key.charAt(j) || !words.keyboard.near(b, key.charAt(j))) continue;
                         typed[j] = b;
-                        correction(new String(typed), 74, false, next, ranking);
+                        correction(new String(typed), 74, false, next, ranking, null);
                     }
                     typed[j] = key.charAt(j);
                 }
@@ -235,23 +330,24 @@ public final class TypingModel {
         }
     }
 
-    private void correction(String key, int cost, boolean auto, String[] next, Ranking ranking) {
+    private void correction(String key, int cost, boolean auto, String[] next, Ranking ranking, Ranking partials) {
         int index = words.lowerBound(key);
+        if (partials != null && cost > 0 && cost <= 75 && key.length() >= 3) {
+            for (int i = index; words.hasPrefix(i, key); i++) {
+                int suffix = words.length(i) - key.length();
+                if (suffix == 0 || suffix > 10) continue;
+                int score = words.weight(i) - cost - 13 - 8 * suffix;
+                if (partials.accepts(score)) partials.offer(words.display(i), score, false);
+            }
+        }
         if (!words.matches(index, key)) return;
         String display = words.display(index);
         boolean english = words.spelling != null;
-        int score = words.weight(index) - cost + (english ? contextBonus(display, next) : 0);
+        int score = words.weight(index) - cost + (english ? ranking.contextBonus(display, next) : 0);
         if (!ranking.accepts(score)) return;
         boolean canCorrect = auto && score >= (english && key.length() >= 5 ? 47 : 65)
                 && (!english || cost < 0 || !Character.isUpperCase(display.charAt(0)));
         ranking.offer(display, score, canCorrect, false, english && cost >= 50 ? 22 : 10);
-    }
-
-    private static int contextBonus(String spelling, String[] next) {
-        for (int i = 0; i < next.length; i++) {
-            if (spelling.equalsIgnoreCase(next[i])) return 32 - i * 2;
-        }
-        return 0;
     }
 
     /** Fixed-size shortlist shared by completion, edits, prediction and glide. */
@@ -264,11 +360,22 @@ public final class TypingModel {
         private boolean auto;
         private int requiredLead = 10;
 
-        Ranking(String query, boolean gesture) {
+        private final EnglishContext.Predictions context;
+
+        Ranking(String query, boolean gesture, EnglishContext.Predictions context) {
+            this.context = context;
             this.query = query;
             this.gesture = gesture;
             initial = !query.isEmpty() && Character.isUpperCase(query.charAt(0));
             upper = initial && query.length() > 1 && query.equals(query.toUpperCase(Locale.ROOT));
+        }
+
+        int contextBonus(String spelling, String[] next) {
+            int bonus = context == null ? 0 : context.bonus(spelling);
+            for (int i = 0; i < next.length; i++) {
+                if (spelling.equalsIgnoreCase(next[i])) return Math.max(bonus, 32 - i * 2);
+            }
+            return bonus;
         }
 
         boolean accepts(int score) {
@@ -331,6 +438,8 @@ public final class TypingModel {
         private final String text;
         private final int[] offsets;
         final EnglishSpelling spelling;
+        private final int[] bucketStart, bucketEnd;
+        private final byte[] lengths, weights;
 
         Words(String language, InputStream input) throws IOException {
             this.language = language;
@@ -351,11 +460,38 @@ public final class TypingModel {
                 starts[count++] = at;
             }
             offsets = Arrays.copyOf(starts, count);
+            boolean english = language.equals("en-US");
+            bucketStart = english ? new int[26 * 26] : null;
+            bucketEnd = english ? new int[26 * 26] : null;
+            lengths = english ? new byte[count] : null;
+            weights = english ? new byte[count] : null;
+            if (english) for (int i = 0; i < offsets.length; i++) {
+                int offset = offsets[i];
+                int end = text.indexOf('\t', offset);
+                lengths[i] = (byte) (end - offset);
+                weights[i] = (byte) parseWeight(end);
+                int bucket = bucket(text.charAt(offset), text.charAt(offset + 1));
+                if (bucket < 0) continue;
+                if (bucketEnd[bucket] == 0) bucketStart[bucket] = i;
+                bucketEnd[bucket] = i + 1;
+            }
             spelling = language.equals("en-US") ? new EnglishSpelling(this) : null;
+        }
+
+        private static int bucket(char a, char b) {
+            return a >= 'a' && a <= 'z' && b >= 'a' && b <= 'z' ? (a - 'a') * 26 + b - 'a' : -1;
         }
 
         int lowerBound(String key) {
             int low = 0, high = offsets.length;
+            if (bucketStart != null && key.length() >= 2) {
+                int bucket = bucket(key.charAt(0), key.charAt(1));
+                if (bucket >= 0) {
+                    if (bucketEnd[bucket] == 0) return offsets.length;
+                    low = bucketStart[bucket];
+                    high = bucketEnd[bucket];
+                }
+            }
             while (low < high) {
                 int mid = (low + high) >>> 1;
                 int pos = offsets[mid], j = 0;
@@ -374,14 +510,18 @@ public final class TypingModel {
             return hasPrefix(index, key) && text.charAt(offsets[index] + key.length()) == '\t';
         }
 
-        private int end(int index) { return text.indexOf('\t', offsets[index]); }
-        int length(int index) { return end(index) - offsets[index]; }
+        private int end(int index) { return lengths == null ? text.indexOf('\t', offsets[index]) : offsets[index] + lengths[index]; }
+        int length(int index) { return lengths == null ? end(index) - offsets[index] : lengths[index]; }
         char last(int index) { return text.charAt(end(index) - 1); }
         String key(int index) { return text.substring(offsets[index], end(index)); }
 
         int weight(int index) {
+            return weights == null ? parseWeight(end(index)) : Byte.toUnsignedInt(weights[index]);
+        }
+
+        private int parseWeight(int end) {
             int value = 0;
-            for (int j = end(index) + 1; text.charAt(j) >= '0'; j++) value = 10 * value + text.charAt(j) - '0';
+            for (int j = end + 1; text.charAt(j) >= '0'; j++) value = 10 * value + text.charAt(j) - '0';
             return value;
         }
 
@@ -499,13 +639,13 @@ public final class TypingModel {
                     int length = words.length(row);
                     if (Math.abs(key.length() - length) > limit) continue;
                     int weight = words.weight(row);
-                    if (!ranking.accepts(weight - 44 + (next.length == 0 ? 0 : 32))) continue;
+                    if (!ranking.accepts(weight - 44 + (next.length == 0 && ranking.context == null ? 0 : 32))) continue;
                     int cost = editCost(key, row, length, limit);
                     int edits = cost / EDIT;
                     if (edits < 2 || edits > limit) continue;
                     int penalty = cost % EDIT;
                     String display = words.display(row);
-                    int score = weight - penalty + contextBonus(display, next);
+                    int score = weight - penalty + ranking.contextBonus(display, next);
                     boolean anchored = key.charAt(0) == display.charAt(0)
                             && key.charAt(key.length() - 1) == display.charAt(display.length() - 1);
                     boolean correct = noSingleEdit && key.length() >= 7 && weight >= 108 && anchored

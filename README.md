@@ -217,6 +217,8 @@ distributing an update.
 
 ### Measuring typing
 
+The [English suggestion benchmark](tests/typing-benchmark/README.md) compares spelling, clean and mistyped prefixes, next-word prediction and literal retention across checkouts.
+
 Run `core/benchmark/run 0635352 worktree` with OpenJDK 17 to compare dictionary
 lookups against 1.3.1. Both revisions use the same words and learned selections.
 The benchmark reports CPU time, wall time, and bytes allocated per lookup.
@@ -252,5 +254,7 @@ Open **Clipboard** on the keyboard toolbar to paste or pin the current clip. Tur
 History holds up to 40 recent clips and 12 images across recent and pinned items. Images up to 32 MiB keep their original bytes. Tap a thumbnail to paste into an editor that accepts that image format. Enable **Save recent screenshots** in Clipboard settings to include new captures from your device's screenshots folder. The keyboard asks for photo access when you enable this option. Turning this off removes unpinned screenshots unless you also copied them yourself.
 
 Settings → Clipboard controls history and the recent-copy suggestion separately. Turning history off clears recent clips and keeps pins. The keyboard skips history in password fields, incognito mode and editors that request no learning, and excludes clips marked sensitive by their source app.
+
+English suggestions use up to two words of context on the device. A mistap early in a word can still suggest its completion. Strong matches can restore a missing space. Backspace immediately after an automatic correction restores the original input. Swear words and regional spellings are included in the ordinary dictionary.
 
 While typing in English, the strip reserves the first two places for words. A recognized word such as **Cake** can offer a nearby-key alternative such as **Came**. Space keeps **Cake**. If the word has an emoji match, tap the emoji to replace just that word. An exact dictionary mapping takes priority over the emoji. Open the arrow for all matches, or turn off **Emoji suggestions** in emoji settings.

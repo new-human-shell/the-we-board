@@ -641,6 +641,17 @@ public class CompositionTest {
         assertEquals("teh thank you ", text());
     }
 
+    @Test public void twoCommittedWordsGuideTypingAndAnEditorChangeClearsThem() throws Exception {
+        preferences.shared().edit().putBoolean(ImePreferences.WE_BOARD, false).commit();
+        type("on my o");
+        assertTrue(candidates().stream().limit(2).anyMatch(c -> c.output.equals("own")));
+        type("w");
+        ime.onBackspace();
+        assertTrue(candidates().stream().limit(2).anyMatch(c -> c.output.equals("own")));
+        ime.onStartInput(ime.info, false);
+        assertTrue(candidates().isEmpty());
+    }
+
     @Test public void keyboardsCommitConvertedSpansAndKeepTheTwoIpaLayoutsSeparate() throws Exception {
         preferences.shared().edit().putBoolean(ImePreferences.WE_BOARD, false).commit();
         ime.onLayout("zh-CN");

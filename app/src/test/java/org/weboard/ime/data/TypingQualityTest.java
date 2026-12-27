@@ -58,6 +58,31 @@ public class TypingQualityTest {
         assertEquals("Beautiful", suggest("Beutifull").get(0).output);
     }
 
+    @Test public void mistypedPrefixesOfferUnfinishedWordsForManualSelection() {
+        for (String[] pair : new String[][]{{"mesag", "message"}, {"tomort", "tomorrow"}}) {
+            List<Candidate> result = suggest(pair[0]);
+            assertTrue(result.stream().limit(2).anyMatch(c -> c.output.equals(pair[1]) && !c.exact));
+        }
+    }
+
+    @Test public void normalFrequencyRulesIncludeProfanityAndRegionalSpellings() {
+        for (String word : List.of("fuck", "shit", "asshole", "theatre", "colour")) {
+            assertEquals(word, suggest(word).get(0).output);
+            assertFalse(suggest(word).get(0).exact);
+        }
+        topTwo("fucki", "fucking");
+        topTwo("fcuk", "fuck");
+    }
+
+    @Test public void conversationalHistoryRanksContinuationsAndRecognizesMissedSpaces() {
+        List<Candidate> next = typing.suggest("en-US", "", "how", "are");
+        assertEquals("you", next.get(0).output);
+        assertTrue(typing.suggest("en-US", "o", "on", "my").stream().limit(2)
+                .anyMatch(c -> c.output.equals("own")));
+        topTwo("thankyou", "thank you");
+        assertTrue(suggest("thankyou").get(0).exact);
+    }
+
     @Test public void ambiguousAndMixedCaseCorrectionsRequireSelection() {
         for (String typed : List.of("pivting", "thorts", "quaties", "familer", "questionare",
                 "iPhone", "TEH", "calender", "a", "I")) {

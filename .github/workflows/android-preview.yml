@@ -64,7 +64,7 @@ jobs:
             --tests org.weboard.ime.FloatingKeyboardTest --tests org.weboard.ime.MediaPickerTest \
             --tests org.weboard.ime.KeyboardRenderingTest.recentClipOffersFullTextAndExactPartsOnlyWhileEligible \
             --tests 'org.weboard.ime.*Clip*Test' --tests 'org.weboard.ime.*Screenshot*Test' \
-            --tests org.weboard.ime.data.EmojiSuggestionsTest --tests org.weboard.ime.data.TypingQualityTest \
+            --tests org.weboard.ime.data.EmojiSuggestionsTest --tests org.weboard.ime.data.EnglishContextTest --tests org.weboard.ime.data.TypingQualityTest \
             --tests org.weboard.ime.CompositionTest
       - name: Build and check the unsigned preview
         run: |
