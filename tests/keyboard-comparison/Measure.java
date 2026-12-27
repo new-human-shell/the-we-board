@@ -20,7 +20,7 @@ import java.util.*;
 
 /** Measures two installed input methods through the same editor and touchscreen. */
 public final class Measure extends Instrumentation {
-    private String name, pkg;
+    private String name, pkg, group;
     private UiAutomation ui;
     private Editor editor;
     private File out;
@@ -28,7 +28,7 @@ public final class Measure extends Instrumentation {
 
     @Override public void onCreate(Bundle opts) {
         super.onCreate(opts);
-        name=opts.getString("name"); pkg=opts.getString("pkg"); start();
+        name=opts.getString("name"); pkg=opts.getString("pkg"); group=opts.getString("group", ""); start();
     }
     @Override public void onStart() {
         Bundle result=new Bundle();
@@ -40,6 +40,12 @@ public final class Measure extends Instrumentation {
                 | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
             ui.setServiceInfo(cfg);
             out=getTargetContext().getFilesDir();
+            if(!group.isEmpty()) {
+                study();
+                result.putString("result","PASS "+name+" "+group+" "+cases.length());
+                finish(Activity.RESULT_OK,result);
+                return;
+            }
             String[][] prompts={
                 {"cake","","cake"},{"the","I saw ","teh"},{"receive","Please ","recieve"},
                 {"because","I agree ","becuase"},{"tomorrow","See you ","tomorow"},
@@ -89,6 +95,53 @@ public final class Measure extends Instrumentation {
             try{ screenshot("error");save("error-nodes.json",nodes().toString(1)); }catch(Throwable ignored){}
             finish(Activity.RESULT_CANCELED,result);
         }
+    }
+    private void study()throws Exception{
+        String all;
+        try(InputStream in=getTargetContext().getAssets().open("prompts.tsv")){
+            java.util.Scanner scanner=new java.util.Scanner(in,"UTF-8").useDelimiter("\\A");
+            all=scanner.next();
+        }
+        for(String line:all.split("\\n")){
+            String[] f=line.split("\\t",-1);
+            if(!group.equals(f[0])) continue;
+            boolean next=group.equals("next-word");
+            String prefix=f[1]+" "+f[2]+(next?"":" ");
+            String query=f[3].toLowerCase(Locale.ROOT);
+            open(prefix);
+            Map<String,Rect> keys=keyboard(nodes());
+            if(!keys.containsKey("q")||!keys.containsKey("space"))throw new AssertionError("missing IME keys");
+            if(next)tap(keys.get("space"));
+            else for(char c:query.toCharArray()){
+                Rect key=keys.get(String.valueOf(c));
+                if(key==null)throw new AssertionError("missing letter "+c);
+                tap(key);SystemClock.sleep(55);
+            }
+            SystemClock.sleep(380);
+            String composed=text();
+            JSONArray ranked=candidateWords(nodes(),keys);
+            JSONObject row=new JSONObject();
+            row.put("group",group).put("prefix",prefix).put("query",query).put("target",f[4])
+                .put("composed",composed).put("candidates",ranked);
+            if(!next){
+                tap(keys.get("space"));SystemClock.sleep(260);
+                row.put("space",text());
+            }
+            cases.put(row); save("sample.json",cases.toString(1));
+            if(cases.length()==1) screenshot("sample-check");
+        }
+        if(cases.length()!=25)throw new AssertionError("expected 25 prompts; got "+cases.length());
+    }
+    private JSONArray candidateWords(JSONArray nodes,Map<String,Rect> keys)throws Exception{
+        JSONArray header=strip(nodes,keys), words=new JSONArray();
+        for(int i=0;i<header.length();i++) {
+            JSONObject n=header.getJSONObject(i);
+            String t=n.getString("text"), d=n.getString("desc");
+            if(name.equals("gboard")){
+                if(n.getString("id").equals("null")&&!d.isEmpty())words.put(d);
+            }else if(!t.isEmpty()&&d.startsWith(t+", "))words.put(t);
+        }
+        return words;
     }
     private void open(String prefix)throws Exception{
         if(editor!=null)runOnMainSync(()->editor.finish());

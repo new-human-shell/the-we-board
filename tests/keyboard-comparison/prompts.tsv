@@ -1,0 +1,125 @@
+next-word	Peder	and		I
+next-word	finally	had		an
+next-word	a	reel		then
+next-word	harmless	secret		and
+next-word	a	little		suspicious
+next-word	ultimate	program		that
+next-word	so	go		and
+next-word	can	be		interpreted
+next-word	they	just		do
+next-word	it	seems		like
+next-word	Newsgroup	Service		in
+next-word	are	two		examples
+next-word	the	end		they
+next-word	a	clothing		store
+next-word	and	go		somewhere
+next-word	our	Annual		Walk
+next-word	best	place		for
+next-word	Great	lunch		specials
+next-word	not	available		is
+next-word	wife	and		kids
+next-word	I	have		a
+next-word	is	NOT		a
+next-word	Definitely	a		must
+next-word	did	find		this
+next-word	Really	enjoyed		it
+prefix-context	at	my	hou	house
+typo-prefix-context	at	my	ou	house
+one-edit-context	at	my	hous	house
+literal	at	my	house	house
+prefix-context	a	couple	nucl	nuclear
+typo-prefix-context	a	couple	nnucl	nuclear
+one-edit-context	a	couple	nucleear	nuclear
+literal	a	couple	nuclear	nuclear
+prefix-context	a	Western	sce	scene
+typo-prefix-context	a	Western	cse	scene
+one-edit-context	a	Western	csene	scene
+literal	a	Western	scene	scene
+prefix-context	Your	father	nev	never
+typo-prefix-context	Your	father	jev	never
+one-edit-context	Your	father	ndver	never
+literal	Your	father	never	never
+prefix-context	They	are	soo	sooooo
+typo-prefix-context	They	are	so	sooooo
+one-edit-context	They	are	soooo	sooooo
+literal	They	are	sooooo	sooooo
+prefix-context	for	a	midn	midnight
+typo-prefix-context	for	a	middn	midnight
+one-edit-context	for	a	mmidnight	midnight
+literal	for	a	midnight	midnight
+prefix-context	of	their	mou	mouths
+typo-prefix-context	of	their	omu	mouths
+one-edit-context	of	their	muoths	mouths
+literal	of	their	mouths	mouths
+prefix-context	fairly	new	relati	relationship
+typo-prefix-context	fairly	new	relafi	relationship
+one-edit-context	fairly	new	eelationship	relationship
+literal	fairly	new	relationship	relationship
+prefix-context	about	the	adv	advice
+typo-prefix-context	about	the	dv	advice
+one-edit-context	about	the	advie	advice
+literal	about	the	advice	advice
+prefix-context	do	you	thi	think
+typo-prefix-context	do	you	thhi	think
+one-edit-context	do	you	thiink	think
+literal	do	you	think	think
+prefix-context	When	their	prec	precious
+typo-prefix-context	When	their	perc	precious
+one-edit-context	When	their	precoius	precious
+literal	When	their	precious	precious
+prefix-context	For	the	Com	Combo
+typo-prefix-context	For	the	con	Combo
+one-edit-context	For	the	combi	Combo
+literal	For	the	Combo	Combo
+prefix-context	past	five	yea	years
+typo-prefix-context	past	five	ea	years
+one-edit-context	past	five	yeas	years
+literal	past	five	years	years
+prefix-context	if	you	lis	listed
+typo-prefix-context	if	you	liis	listed
+one-edit-context	if	you	listeed	listed
+literal	if	you	listed	listed
+prefix-context	clean	and	gir	girls
+typo-prefix-context	clean	and	igr	girls
+one-edit-context	clean	and	grils	girls
+literal	clean	and	girls	girls
+prefix-context	for	this	eff	effort
+typo-prefix-context	for	this	sff	effort
+one-edit-context	for	this	effkrt	effort
+literal	for	this	effort	effort
+prefix-context	fit	into	cert	certain
+typo-prefix-context	fit	into	cet	certain
+one-edit-context	fit	into	crtain	certain
+literal	fit	into	certain	certain
+prefix-context	is	either	gro	gross
+typo-prefix-context	is	either	groo	gross
+one-edit-context	is	either	ggross	gross
+literal	is	either	gross	gross
+prefix-context	Wesley	boys	wro	wrote
+typo-prefix-context	Wesley	boys	rwo	wrote
+one-edit-context	Wesley	boys	wroet	wrote
+literal	Wesley	boys	wrote	wrote
+prefix-context	It	s	pret	prettty
+typo-prefix-context	It	s	lret	prettty
+one-edit-context	It	s	peettty	prettty
+literal	It	s	prettty	prettty
+prefix-context	dancing	and	Cheerl	Cheerleading
+typo-prefix-context	dancing	and	cherl	Cheerleading
+one-edit-context	dancing	and	cheerleadig	Cheerleading
+literal	dancing	and	Cheerleading	Cheerleading
+prefix-context	We	will	meet	meeting
+typo-prefix-context	We	will	meeet	meeting
+one-edit-context	We	will	meetiing	meeting
+literal	We	will	meeting	meeting
+prefix-context	to	begin	mopp	mopping
+typo-prefix-context	to	begin	ompp	mopping
+one-edit-context	to	begin	moppnig	mopping
+literal	to	begin	mopping	mopping
+prefix-context	true	that	Goo	Google
+typo-prefix-context	true	that	boo	Google
+one-edit-context	true	that	gopgle	Google
+literal	true	that	Google	Google
+prefix-context	Best	in	Memp	Memphis
+typo-prefix-context	Best	in	mep	Memphis
+one-edit-context	Best	in	memhis	Memphis
+literal	Best	in	Memphis	Memphis

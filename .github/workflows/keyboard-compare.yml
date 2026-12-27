@@ -10,6 +10,12 @@ jobs:
   device:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [next-word, prefix-context, typo-prefix-context, one-edit-context, literal]
+    env:
+      GROUP: ${{ matrix.group }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,5 +45,5 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: keyboard-comparison
+          name: keyboard-comparison-${{ matrix.group }}
           path: keyboard-evidence/
