@@ -14,3 +14,19 @@ Android 1.16.0 build 136 (`f61fc34`) was compared to QA candidate `c82b1b8`. The
 Twenty-nine erroneous inputs gained the intended correction, four lost a correction and passed through literally, and four newly received an incorrect rewrite. Each correctly preserved control stayed intact, including all 34 profanity controls. On development inputs, correct changes went from 431 to 467 of 1,190. Wrong rewrites on mistyped words went from 29 to 31 and wrong changes on the 589 controls decreased from six to five.
 
 Warm desktop JVM lookup latency across the blind set increased from 0.308 to 0.449 ms at the median, 5.384 to 5.991 ms at p95, and 10.147 to 10.852 ms at p99. These are the medians of four complete serial process runs per build, in balanced order. A previously warmed English dictionary and a new JVM were used in each process, with the same case order. These measurements cover the lookup worker, and exclude rendering and editor dispatch.
+
+## Distribution dictionary and fresh blind guard
+
+The final dictionary adds corroboration from SCOWL. Its SHA-256 is `7bee84bb3bb89daff9fa408db73e64d18be46add56a448d0c17728cc8c585354`. The Java model digest remains the one recorded above. Rerunning the 1,778 cases reproduced every SPACE output from the initial candidate. The supplemental guard uses 485 further queries whose case-folded spellings are absent from the development and first blind partitions. Its inputs have SHA-256 `1f042d86dcaa9dc2fc9b868569e7f731084223b359966ad6471c52a2f46ac5bf`.
+
+| Supplemental group | Cases | Correct changes, before → after | Wrong changes, before → after |
+|---|---:|---:|---:|
+| Observed misspellings | 75 | 12 → 14 | 7 → 11 |
+| Single thumb error | 100 | 75 → 83 | 3 → 3 |
+| Two thumb operations | 100 | 28 → 28 | 3 → 3 |
+| Missing space | 50 | 3 → 7 | 3 → 3 |
+| All errors | 325 | 118 → 132 | 16 → 20 |
+| Attested inflections | 100 | 100 → 100 preserved | 0 → 0 |
+| Proper names | 60 | 60 → 60 preserved | 0 → 0 |
+
+Across the two blind partitions, the final candidate corrected 617 of 1,515 errors, up from 578. Incorrect replacements rose from 68 to 76. Both versions preserved the same 744 of 748 control inputs. These groups intentionally include difficult spellings and do not estimate the frequency of incorrect rewrites in ordinary prose.
