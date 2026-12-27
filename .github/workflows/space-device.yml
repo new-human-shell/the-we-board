@@ -1,0 +1,55 @@
+name: Android Space commit measurements
+on:
+  workflow_dispatch:
+  push:
+    branches: [verify/space-commit-comparison]
+    paths: ['.github/workflows/space-device.yml','tests/space-study/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  device:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    env:
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-candidate-signed
+          run-id: 52138605003
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}
+      - name: Prepare released WeBoard and external editor
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          echo "89f55f4240b74be8e7c3f28454185b31e3ca5f811e575ed9b4a9767aa7d42d02  $RUNNER_TEMP/current.apk" | sha256sum -c -
+          tests/space-study/build.sh "$RUNNER_TEMP/probe"
+      - name: Enable hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis_playstore
+          arch: x86_64
+          profile: pixel_2
+          script: tests/space-study/measure.sh "$RUNNER_TEMP/current.apk" "$RUNNER_TEMP/probe/probe.apk"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: space-${{ matrix.shard }}
+          path: space-evidence/

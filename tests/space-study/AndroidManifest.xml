@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.weboard.keyboardprobe">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="30"/>
+    <application android:label="IME comparison editor" android:debuggable="true" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".Editor" android:exported="true" android:windowSoftInputMode="stateAlwaysVisible|adjustResize"/>
+    </application>
+    <instrumentation android:name=".Measure" android:targetPackage="org.weboard.keyboardprobe"/>
+</manifest>
