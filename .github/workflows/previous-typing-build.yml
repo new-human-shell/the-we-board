@@ -1,0 +1,21 @@
+name: Check previous signed We Board release
+on:
+  push:
+    branches: [verify/plain-typing-update]
+    paths: ['.github/workflows/previous-typing-build.yml']
+permissions:
+  contents: read
+jobs:
+  preserve:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify existing WeBoard APK
+        run: |
+          curl -fLsS --retry 3 https://ld0.org/yhwh/android/weboard.apk -o "$RUNNER_TEMP/previous.apk"
+          echo "d3544c1d5e26ea8942de253ff387427f5fe1a555da77b3c787852046f7f0e7e7  $RUNNER_TEMP/previous.apk" | sha256sum -c -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-132
+          path: ${{ runner.temp }}/previous.apk
+          compression-level: 0
+          if-no-files-found: error
