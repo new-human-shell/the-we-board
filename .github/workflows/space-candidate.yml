@@ -1,0 +1,93 @@
+name: Android candidate Space device checks
+on:
+  push:
+    branches: [verify/space-commit-comparison]
+    paths: [qa/space-source.txt]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: candidate
+        run: |
+          sha=$(cat qa/space-source.txt)
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.candidate.outputs.sha }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Build unmodified release code and sign only for the emulator
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+          cd source
+          test "$(git rev-parse HEAD)" = "${{ steps.candidate.outputs.sha }}"
+          ./gradlew -PpreviewCode=137 :app:assembleRelease
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          keytool -genkeypair -keystore "$RUNNER_TEMP/device.jks" -storepass android -keypass android -alias ephemeral -dname CN=SpaceDeviceTrial -keyalg RSA -validity 14 >/dev/null 2>&1
+          mkdir -p "$RUNNER_TEMP/apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$RUNNER_TEMP/device.jks" --ks-pass pass:android --out "$RUNNER_TEMP/apk/candidate.apk" "$apk"
+          git rev-parse HEAD > "$RUNNER_TEMP/apk/source.txt"
+          (cd "$RUNNER_TEMP/apk" && sha256sum candidate.apk > candidate.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: device-candidate
+          path: ${{ runner.temp }}/apk
+          compression-level: 0
+  device:
+    needs: compose
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    env:
+      SHARD: ${{ matrix.shard }}
+      METHODS: candidate
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: device-candidate
+          path: ${{ runner.temp }}/apk
+      - name: Check candidate identity and build the same frozen external editor
+        run: |
+          (cd "$RUNNER_TEMP/apk" && sha256sum -c candidate.sha256)
+          cmp qa/space-source.txt "$RUNNER_TEMP/apk/source.txt"
+          echo "9f93642cf5b382a6c67c3684d025cf303e3ea9c62f0a80c547eaa311307b217c  tests/space-study/cases.tsv" | sha256sum -c -
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          tests/space-study/build.sh "$RUNNER_TEMP/probe"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis_playstore
+          arch: x86_64
+          profile: pixel_2
+          script: tests/space-study/measure.sh "$RUNNER_TEMP/apk/candidate.apk" "$RUNNER_TEMP/probe/probe.apk"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: space-${{ matrix.shard }}
+          path: space-evidence/
