@@ -1,0 +1,7 @@
+# Android missing-letter study
+
+The 180 fresh prompts come from 180 sentences of [UD English GUM r2.17](https://github.com/UniversalDependencies/UD_English-GUM/tree/r2.17), distributed with the treebank attribution under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). This fixture is used only by the external test editor.
+
+The editor seeds two preceding words in an ordinary English text field and injects touchscreen events into the installed keyboard. The probe confirms the typed stimulus, taps Space and waits for an acknowledged editor mutation with the resulting separator. It logs attempts and retries undelivered stimuli. The 120 errors include 30 unknown queries for each omission position (first, interior, final) and 30 omissions leaving a dictionary word. The 60 controls include the same 30 real-word queries verbatim in distinct contextual sentences that called for those exact spellings. The four error strata have equal weights by design. Exact corpus targets are scored case-insensitively. Deliberate spellings must survive.
+
+Use freeze.py with the pinned GUM train source, build 137 English dictionary and the exclusion file to reproduce the fixture. The exclusion list contains previously used cases and targets from the existing WeBoard benchmarks. Fixture SHA-256 is eee6910cbfb8b2de64e9c2b40709f4128e7e482b945120ebd1d9f6379cb14862. A separate shard replays the historical 30 omissions as a regression check.
