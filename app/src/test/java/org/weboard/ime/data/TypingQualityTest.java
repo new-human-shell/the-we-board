@@ -102,6 +102,29 @@ public class TypingQualityTest {
         }
     }
 
+    @Test public void spaceCanRestoreAMissingKeyAtEitherEndOrInsideAWord() {
+        for (String[] row : new String[][]{
+                {"the", "new", "raffiti", "graffiti"}, {"wait", "a", "secon", "second"},
+                {"time", "of", "yer", "year"}, {"in", "glass", "cabints", "cabinets"},
+                {"", "", "litte", "little"}}) {
+            Candidate first = typing.suggest("en-US", row[2], row[0], row[1]).get(0);
+            assertEquals(row[2], row[3], first.output);
+            assertTrue(row[2], first.exact);
+        }
+        for (String prefix : List.of("comput", "replac", "hous")) {
+            assertTrue(prefix, suggest(prefix).stream().noneMatch(c -> c.exact));
+        }
+    }
+
+    @Test public void aLowercaseAcronymNeedsPhraseEvidenceToBecomeAnOrdinaryWord() {
+        Candidate first = typing.suggest("en-US", "lng", "for", "a").get(0);
+        assertEquals("long", first.output);
+        assertTrue(first.exact);
+        assertTrue(suggest("lng").stream().noneMatch(c -> c.exact));
+        assertTrue(typing.suggest("en-US", "LNG", "for", "a").stream().noneMatch(c -> c.exact));
+        assertTrue(typing.suggest("en-US", "chance", "improve", "their").stream().noneMatch(c -> c.exact));
+    }
+
     @Test public void expandingTheLexiconKeepsEstablishedSpellingAndApostropheCorrections() {
         for (String[] pair : new String[][]{{"begining", "beginning"}, {"commited", "committed"},
                 {"occured", "occurred"}, {"theres", "there's"}}) {

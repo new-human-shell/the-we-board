@@ -733,6 +733,15 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         if (choices.isEmpty()) return null;
         Candidate first = choices.get(0);
         if (!first.word || !first.exact || !first.trigger.equals(lastWord(composing.toString()))) return null;
+        // Search boxes often contain partial words on purpose. Keep simple completions
+        // available to tap unless the host explicitly requested automatic corrections.
+        EditorInfo info = getCurrentInputEditorInfo();
+        if ("en-US".equals(layout) && info != null
+                && (info.imeOptions & EditorInfo.IME_MASK_ACTION) == EditorInfo.IME_ACTION_SEARCH
+                && (info.inputType & InputType.TYPE_TEXT_FLAG_AUTO_CORRECT) == 0
+                && first.output.length() == first.trigger.length() + 1
+                && first.output.regionMatches(true, 0, first.trigger, 0, first.trigger.length())
+                && Character.isLetter(first.output.charAt(first.trigger.length()))) return null;
         // An enabled exact mapping protects its literal trigger, independently of strip order.
         if (dictionary()) {
             String reading = composing.toString();

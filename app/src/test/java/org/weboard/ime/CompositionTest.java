@@ -687,6 +687,34 @@ public class CompositionTest {
         assertTrue(candidates().isEmpty());
     }
 
+    @Test public void searchKeepsPartialWordsWhileAllowingTapsAndInternalSpellingCorrections() throws Exception {
+        ime.info.imeOptions = EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI;
+        ime.onStartInput(ime.info, false);
+        type("arrangemen");
+        assertEquals("arrangement", candidates().get(0).output);
+        ime.onSpace();
+        assertEquals("arrangemen ", text());
+
+        type("arrangemen");
+        ime.onCandidate(candidates().get(0));
+        assertEquals("arrangemen arrangement ", text());
+
+        type("cabints");
+        candidates();
+        ime.onSpace();
+        assertEquals("arrangemen arrangement cabinets ", text());
+    }
+
+    @Test public void searchThatRequestsAutocorrectCommitsAMissingFinalLetter() throws Exception {
+        ime.info.imeOptions = EditorInfo.IME_ACTION_SEARCH;
+        ime.info.inputType |= InputType.TYPE_TEXT_FLAG_AUTO_CORRECT;
+        ime.onStartInput(ime.info, false);
+        type("arrangemen");
+        candidates();
+        ime.onSpace();
+        assertEquals("arrangement ", text());
+    }
+
     @Test public void disablingCorrectionsOrEnteringAnAddressPreservesSpelling() throws Exception {
         preferences.shared().edit().putBoolean("auto_correct", false).apply();
         type("teh");
