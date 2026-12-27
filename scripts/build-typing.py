@@ -109,6 +109,23 @@ def build(tag):
                     and word not in excluded and frequency >= 52 and dialogue.get(word, 0) >= 80):
                 words.setdefault(word, (word, frequency))
 
+        # LatinIME omits some everyday inflections. Admit only forms actually
+        # used in dialogue with a separately attested member of the same family.
+        base_words = words.copy()
+        for word, count in dialogue.items():
+            if word in words or word in excluded or count < 100 or not re.fullmatch(r'[a-z]{6,24}', word):
+                continue
+            for ending in ('ing', 'ed', 'ers', 'er', 's'):
+                if not word.endswith(ending):
+                    continue
+                stem = word[:-len(ending)]
+                siblings = [stem + suffix for suffix in ('', 'e', 'ed', 'ing', 'er', 'ers', 's')]
+                weight = max((base_words[w][1] for w in siblings if w in base_words
+                              and base_words[w][0].islower()), default=0)
+                if len(stem) >= 4 and weight >= 60:
+                    words[word] = (word, min(weight, 90))
+                break
+
     if tag != 'te-IN':
         language = 'he' if tag == 'iw-IL' else tag.split('-')[0]
         name = f"{language}_bigrams_50k.txt"

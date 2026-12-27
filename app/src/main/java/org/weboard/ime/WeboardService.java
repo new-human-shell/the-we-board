@@ -47,6 +47,8 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -58,7 +60,14 @@ import java.util.concurrent.TimeoutException;
 /** Real system IME: composing readings belong to the current editor connection. */
 public class WeboardService extends InputMethodService implements KeyboardPanel.Listener {
     private static final int DOUBLE_SPACE_TIMEOUT_MS = 400;
+    private static final int CONTEXT_CHARS = 96;
+    private static final Pattern COMPLETED_WORD = Pattern.compile(
+            "(?:^|(?<=[\\s(\\[\"“]))([A-Za-z]+(?:['’][A-Za-z]+)*) +\\z");
     private final Handler main = new Handler(Looper.getMainLooper());
+    // A slow legacy editor must not block spelling lookup or touch dispatch. Keep only its newest request.
+    private final ThreadPoolExecutor contextReader = new ThreadPoolExecutor(0, 1, 15, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(1), new ThreadPoolExecutor.DiscardOldestPolicy());
+    private volatile long contextRevision;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final StringBuilder composing = new StringBuilder();
     private final PlainTextEditor editor = new PlainTextEditor();
@@ -143,6 +152,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
     }
 
     private void clearContext() {
+        contextRevision++;
         olderWord = previousWord = corrected = original = "";
         reverted = suggestedSpace = false;
         selectWhenReady = false;
@@ -177,6 +187,10 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
                 clipHistory.clear(false, System.currentTimeMillis());
             }
             updateClipboardSession();
+        }
+        if ("incognito".equals(key)) {
+            contextRevision++;
+            olderWord = previousWord = "";
         }
         if (!ImePreferences.DISABLED_LANGUAGE_PAIRS.equals(key)) {
             if (panel != null) panel.reloadPreferences();
@@ -285,6 +299,8 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         selecting = false;
         configureForEditor(info);
         if (sensitive || noLearning || preferences.incognito()) screenshots.markPrivateEditor();
+        if (info != null && info.initialSelStart == info.initialSelEnd)
+            readEditorContext(info, info.initialSelEnd, true);
         updateShift();
         if (repository == null || repository.version() != indexedVersion) reloadDictionary();
     }
@@ -302,6 +318,55 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         updateClipboardSession();
         updateShift();
         updateCandidates();
+    }
+
+    private boolean canReadEditorContext(EditorInfo info) {
+        if (info == null || !"en-US".equals(layout) || rawMode || sensitive || noLearning || suppressCorrections
+                || selectionRange || preferences.incognito()
+                || (!preferences.showSuggestions() && !preferences.autoCorrect())
+                || (info.inputType & InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT) return false;
+        return switch (info.inputType & InputType.TYPE_MASK_VARIATION) {
+            case InputType.TYPE_TEXT_VARIATION_NORMAL, InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE,
+                    InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE, InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT -> true;
+            default -> false;
+        };
+    }
+
+    private void readEditorContext(EditorInfo info, int cursor, boolean initial) {
+        if (cursor <= 0 || !canReadEditorContext(info)) return;
+        if (initial && Build.VERSION.SDK_INT >= 30) {
+            CharSequence before = info.getInitialTextBeforeCursor(CONTEXT_CHARS, 0);
+            if (before != null) {
+                setEditorContext(before, cursor);
+                return;
+            }
+        }
+        InputConnection connection = getCurrentInputConnection();
+        if (connection == null) return;
+        long revision = contextRevision;
+        contextReader.execute(() -> {
+            if (contextRevision != revision) return;
+            CharSequence before = connection.getTextBeforeCursor(CONTEXT_CHARS, 0);
+            if (before == null || contextRevision != revision) return;
+            main.post(() -> {
+                if (destroyed || contextRevision != revision || !canReadEditorContext(getCurrentInputEditorInfo())
+                        || getCurrentInputConnection() != connection) return;
+                setEditorContext(before, cursor);
+                if (!previousWord.isEmpty()) updateCandidates();
+            });
+        });
+    }
+
+    private void setEditorContext(CharSequence before, int cursor) {
+        if (before.length() > CONTEXT_CHARS) return;
+        Matcher matcher = COMPLETED_WORD.matcher(before);
+        if (!matcher.find() || matcher.end(1) - matcher.start(1) > 30
+                || matcher.start(1) == 0 && before.length() < cursor) return;
+        previousWord = matcher.group(1);
+        int end = matcher.start(1);
+        matcher.region(0, end);
+        if (matcher.find() && matcher.end(1) - matcher.start(1) <= 30
+                && (matcher.start(1) > 0 || before.length() == cursor)) olderWord = matcher.group(1);
     }
 
     private void configureForEditor(EditorInfo info) {
@@ -407,9 +472,10 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         directLetter = false;
         if (newStart != newEnd || newStart < oldStart || newStart > oldStart + 1) lastSpaceTap = -1;
         if (editor.moved(oldStart, newStart, newEnd)) {
-            // Text is already in the field. A cursor move only ends our local reading.
+            // Text is already in the field. A genuine cursor move starts a new reading.
             clearContext();
             resetComposition();
+            if (!selectionRange) readEditorContext(getCurrentInputEditorInfo(), newEnd, false);
         }
         // A normal letter cannot begin a new word or sentence. Cursor jumps,
         // replacements and separators still consult the editor.
@@ -634,7 +700,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         return text.substring(text.lastIndexOf(' ') + 1);
     }
 
-    // Retain only the last two words committed by this keyboard, within this editor session.
+    // Advance the in-memory context only when a word is committed.
     private void rememberWords(String text) {
         if (text.isEmpty()) return;
         int last = text.lastIndexOf(' ');
@@ -668,8 +734,14 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         Candidate first = choices.get(0);
         if (!first.word || !first.exact || !first.trigger.equals(lastWord(composing.toString()))) return null;
         // An enabled exact mapping protects its literal trigger, independently of strip order.
-        if (dictionary() && engine.bestExact(composing.toString(), preferences.caseSensitive(),
-                null, preferences.disabledLanguagePairs()) != null) return null;
+        if (dictionary()) {
+            String reading = composing.toString();
+            boolean matchCase = preferences.caseSensitive();
+            long disabled = preferences.disabledLanguagePairs();
+            if (engine.bestExact(reading, matchCase, null, disabled) != null
+                    || reading.indexOf(' ') >= 0 && engine.bestExact(lastWord(reading), matchCase, null, disabled) != null)
+                return null;
+        }
         return first;
     }
 
@@ -799,6 +871,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
     }
 
     private void resetComposition() {
+        contextRevision++;
         selectWhenReady = false;
         reverted = false;
         directLetter = false;
@@ -823,6 +896,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
 
     private void updateCandidates(String query) {
         if (preferences == null || destroyed) return;
+        if (!query.isEmpty()) contextRevision++;
         final long request = ++requestId;
         final long session = sessionId;
         if (pendingLookup != null) pendingLookup.cancel(false);
@@ -1381,6 +1455,8 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         sessionId++;
         if (preferences != null) preferences.shared().unregisterOnSharedPreferenceChangeListener(preferenceListener);
         if (pendingLookup != null) pendingLookup.cancel(true);
+        contextRevision++;
+        contextReader.shutdownNow();
         imageCopies.shutdownNow();
         worker.shutdownNow();
         main.removeCallbacksAndMessages(null);

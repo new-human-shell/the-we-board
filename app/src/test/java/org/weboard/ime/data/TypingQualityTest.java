@@ -90,6 +90,26 @@ public class TypingQualityTest {
         }
     }
 
+    @Test public void completedSpellingsCompeteOnSpaceIndependentlyOfFutureCompletions() {
+        for (String[] pair : new String[][]{{"advie", "advice"}, {"crtain", "certain"},
+                {"memhis", "Memphis"}, {"turnig", "turning"}, {"cheerleadig", "cheerleading"}}) {
+            Candidate first = suggest(pair[0]).get(0);
+            assertEquals(pair[0], pair[1], first.output);
+            assertTrue(pair[0], first.exact);
+        }
+        for (String literal : List.of("hous", "therr", "hmmm", "busywork", "TEH")) {
+            assertTrue(literal, suggest(literal).stream().noneMatch(c -> c.exact));
+        }
+    }
+
+    @Test public void strongPhraseEvidenceCanResolveAnOmissionInARareRealWord() {
+        Candidate afterFive = typing.suggest("en-US", "yeas", "past", "five").get(0);
+        assertEquals("years", afterFive.output);
+        assertTrue(afterFive.exact);
+        assertTrue(typing.suggest("en-US", "yeas", "count", "the").stream().noneMatch(c -> c.exact));
+        assertTrue(typing.suggest("en-US", "form", "away", "from").stream().noneMatch(c -> c.exact));
+    }
+
     @Test public void frequentWordsSurviveMultipleThumbErrors() throws Exception {
         int topTwo = 0, wrongAutomatic = 0, total = 0;
         for (String line : Files.readAllLines(Paths.get("../tests/english-thumb-errors.tsv"))) {

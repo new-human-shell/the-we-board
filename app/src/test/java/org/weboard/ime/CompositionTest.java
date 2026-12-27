@@ -36,6 +36,7 @@ import org.robolectric.shadows.ShadowVibrator;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 
@@ -596,6 +597,82 @@ public class CompositionTest {
         type("teh");
         ime.onSpace();
         assertEquals("teh my custom phrase", text());
+    }
+
+    @Test public void spaceAndPunctuationPreserveExactTriggerInsideAPartialPhrase() throws Exception {
+        repository.merge(List.of(new Entry("teh", "my personal replacement", ""),
+                new Entry("our tehran", "longer phrase", "")));
+        ime.onStartInput(ime.info, true);
+        drain();
+        type("our teh");
+        assertEquals("the", candidates().get(0).output);
+        ime.onSpace();
+        assertEquals("our teh ", text());
+        type("our teh");
+        candidates();
+        ime.onText("!");
+        assertEquals("our teh our teh!", text());
+    }
+
+    @Test @Config(sdk = 35)
+    public void startupUsesTheEditorsCompletedEnglishWordsOnlyInOrdinaryProse() throws Exception {
+        preferences.shared().edit().putBoolean(ImePreferences.WE_BOARD, false).commit();
+        String initial = "different. how are ";
+        connection.commitText(initial, 1);
+        ime.info.initialSelStart = ime.info.initialSelEnd = initial.length();
+        ime.info.setInitialSurroundingText(initial);
+        ime.onStartInput(ime.info, false);
+        ime.onStartInputView(ime.info, false);
+        assertEquals("you", candidates().get(0).output);
+        assertEquals(initial, text());
+        ime.info.imeOptions |= EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
+        ime.onStartInput(ime.info, false);
+        ime.onStartInputView(ime.info, false);
+        assertTrue(candidates().isEmpty());
+        ime.info.imeOptions &= ~EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
+        for (String unsafe : List.of("how are. ", "how are\n", "name@example.com ", "inside")) {
+            ime.info.initialSelStart = ime.info.initialSelEnd = unsafe.length();
+            ime.info.setInitialSurroundingText(unsafe);
+            ime.onStartInput(ime.info, false);
+            ime.onStartInputView(ime.info, false);
+            assertTrue(unsafe, candidates().isEmpty());
+        }
+    }
+
+    @Test public void lateLegacyEditorSnapshotCannotReplaceNewerCommittedContext() throws Exception {
+        preferences.shared().edit().putBoolean(ImePreferences.WE_BOARD, false).commit();
+        String initial = "how are ";
+        connection.commitText(initial, 1);
+        CountDownLatch started = new CountDownLatch(1), release = new CountDownLatch(1);
+        ime.connection = new android.view.inputmethod.InputConnectionWrapper(connection, false) {
+            @Override public CharSequence getTextBeforeCursor(int length, int flags) {
+                started.countDown();
+                try {
+                    if (!release.await(5, TimeUnit.SECONDS)) return null;
+                } catch (InterruptedException stopped) {
+                    Thread.currentThread().interrupt();
+                    return null;
+                }
+                return initial;
+            }
+        };
+        ime.info.initialSelStart = ime.info.initialSelEnd = initial.length();
+        ime.onStartInput(ime.info, false);
+        try {
+            assertTrue(started.await(5, TimeUnit.SECONDS));
+            type("hello");
+            ime.onSpace();
+        } finally {
+            release.countDown();
+        }
+        Field reader = WeboardService.class.getDeclaredField("contextReader");
+        reader.setAccessible(true);
+        ((ExecutorService) reader.get(ime)).submit(() -> {}).get(5, TimeUnit.SECONDS);
+        drain();
+        Field previous = WeboardService.class.getDeclaredField("previousWord");
+        previous.setAccessible(true);
+        assertEquals("hello", previous.get(ime));
+        assertEquals("how are hello ", text());
     }
 
     @Test public void autocorrectionWorksIndependentlyOfStripVisibility() throws Exception {
