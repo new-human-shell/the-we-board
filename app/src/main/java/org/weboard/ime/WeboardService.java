@@ -61,6 +61,9 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final StringBuilder composing = new StringBuilder();
+    private final PlainTextEditor editor = new PlainTextEditor();
+    // The displayed reading can differ from the keystrokes (e.g. Hangul).
+    private String displayed = "";
     private ImePreferences preferences;
     private ClipboardHistory clipHistory;
     private ScreenshotClipboard screenshots;
@@ -270,6 +273,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         super.onStartInput(info, restarting);
         stopClipboardSession();
         selectionRange = info != null && info.initialSelStart != info.initialSelEnd;
+        editor.start(info);
         if (restarting && getCurrentInputConnection() != null) {
             getCurrentInputConnection().finishComposingText();
         }
@@ -402,17 +406,10 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
                 && newStart == oldStart + 1;
         directLetter = false;
         if (newStart != newEnd || newStart < oldStart || newStart > oldStart + 1) lastSpaceTap = -1;
-        if (composing.length() == 0 && (newStart != newEnd || newStart < oldStart)) {
+        if (editor.moved(oldStart, newStart, newEnd)) {
+            // Text is already in the field. A cursor move only ends our local reading.
             clearContext();
             resetComposition();
-        }
-        if (composing.length() > 0 && (newStart != candidatesEnd || newEnd != candidatesEnd)) {
-            // Cursor/selection moved: keep the literal text already in the field, end conversion.
-            clearContext();
-            composing.setLength(0);
-            InputConnection connection = getCurrentInputConnection();
-            if (connection != null) connection.finishComposingText();
-            updateCandidates();
         }
         // A normal letter cannot begin a new word or sentence. Cursor jumps,
         // replacements and separators still consult the editor.
@@ -450,7 +447,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
             suggestedSpace = false;
             directLetter = rawMode && text.length() == 1 && Character.isLetterOrDigit(text.charAt(0))
                     && (capsFlags & InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS) == 0;
-            connection.commitText(text, 1);
+            editor.insert(connection, text);
         } else {
             typeReading(connection, text);
         }
@@ -482,15 +479,10 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         }
         if (boundary > 0 && !matches) {
             // The phrase no longer matches. Keep its completed words and look up the current word.
-            connection.beginBatchEdit();
-            try {
-                previousWord = lastWord(composing.substring(0, boundary - 1));
-                connection.commitText(composing.substring(0, boundary), 1);
-                composing.delete(0, boundary);
-                appendReading(connection, text);
-            } finally {
-                connection.endBatchEdit();
-            }
+            previousWord = lastWord(composing.substring(0, boundary - 1));
+            composing.delete(0, boundary);
+            displayed = displayed.substring(boundary);
+            appendReading(connection, text);
         } else {
             appendReading(connection, text);
         }
@@ -500,7 +492,21 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         reverted = suggestedSpace = false;
         composing.append(text);
         String query = composing.toString();
-        connection.setComposingText(preedit(query), 1);
+        String next = preedit(query);
+        if (next.startsWith(displayed)) {
+            String extra = next.substring(displayed.length());
+            if (!extra.isEmpty() && !editor.insert(connection, extra)) {
+                resetComposition();
+                return;
+            }
+        } else if (!editor.replace(connection, displayed, next)) {
+            // The app changed the text or declined the rewrite. Keep the new key.
+            clearContext();
+            resetComposition();
+            editor.insert(connection, preedit(text));
+            return;
+        }
+        displayed = next;
         updateCandidates(query);
     }
 
@@ -523,17 +529,13 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         if (!corrected.isEmpty() && !sensitive) {
             String committed = corrected;
             corrected = "";
-            CharSequence before = connection.getTextBeforeCursor(committed.length(), 0);
-            CharSequence selected = connection.getSelectedText(0);
-            if (before != null && committed.contentEquals(before) && (selected == null || selected.length() == 0)) {
-                connection.beginBatchEdit();
-                try {
-                    if (!connection.deleteSurroundingText(committed.length(), 0)) return;
-                    previousWord = "";
-                    lastSpaceTap = -1;
-                    appendReading(connection, original);
-                    reverted = true;
-                } finally { connection.endBatchEdit(); }
+            if (editor.replace(connection, committed, original)) {
+                previousWord = "";
+                lastSpaceTap = -1;
+                composing.append(original);
+                displayed = original;
+                reverted = true;
+                updateCandidates(original);
                 return;
             }
         }
@@ -544,21 +546,24 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
             int end = composing.offsetByCodePoints(composing.length(), -1);
             composing.delete(end, composing.length());
             String query = composing.toString();
-            connection.setComposingText(preedit(query), 1);
-            if (query.isEmpty()) connection.finishComposingText();
-            updateCandidates(query);
-        } else {
-            resetComposition();
-            CharSequence selected = connection.getSelectedText(0);
-            if (selected != null && selected.length() > 0) {
-                connection.commitText("", 1);
-            } else if (!connection.deleteSurroundingTextInCodePoints(1, 0)) {
-                // Legacy editors sometimes implement only the UTF-16 method.
-                CharSequence before = connection.getTextBeforeCursor(2, 0);
-                int units = before != null && before.length() >= 2
-                        && Character.isSurrogatePair(before.charAt(before.length() - 2), before.charAt(before.length() - 1)) ? 2 : 1;
-                connection.deleteSurroundingText(units, 0);
+            String next = preedit(query);
+            if (next.equals(displayed) || editor.replace(connection, displayed, next)) {
+                displayed = next;
+                updateCandidates(query);
+                return;
             }
+        }
+        resetComposition();
+        editor.resetCursor(-1);
+        CharSequence selected = connection.getSelectedText(0);
+        if (selected != null && selected.length() > 0) {
+            connection.commitText("", 1);
+        } else if (!connection.deleteSurroundingTextInCodePoints(1, 0)) {
+            // Legacy editors sometimes implement only the UTF-16 method.
+            CharSequence before = connection.getTextBeforeCursor(2, 0);
+            int units = before != null && before.length() >= 2
+                    && Character.isSurrogatePair(before.charAt(before.length() - 2), before.charAt(before.length() - 1)) ? 2 : 1;
+            connection.deleteSurroundingText(units, 0);
         }
     }
 
@@ -664,14 +669,15 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         if (replacement == null) return commitLiteral(connection, suffix);
         String typed = composing.toString();
         String output = typed.substring(0, typed.lastIndexOf(' ') + 1) + replacement.output + suffix;
-        boolean committed = connection.commitText(output, 1);
-        if (committed) {
-            original = typed;
-            corrected = output;
-            if (suffix.equals(" ")) previousWord = replacement.output;
+        if (!editor.replace(connection, displayed, output)) {
+            previousWord = "";
+            return commitLiteral(connection, suffix);
         }
+        original = typed;
+        corrected = output;
+        if (suffix.equals(" ")) previousWord = replacement.output;
         resetComposition();
-        return committed;
+        return true;
     }
 
     private void finishToken(InputConnection connection, String text) {
@@ -681,11 +687,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         // after that tap belongs next to the word. Never consume a manual space.
         if (suggestedSpace && punctuation && composing.length() == 0 && !previousWord.isEmpty()) {
             String expected = previousWord + " ";
-            CharSequence before = connection.getTextBeforeCursor(expected.length(), 0);
-            CharSequence selected = connection.getSelectedText(0);
-            if (before != null && expected.contentEquals(before) && (selected == null || selected.length() == 0)) {
-                connection.deleteSurroundingText(1, 0);
-            }
+            editor.replace(connection, expected, previousWord);
         }
         suggestedSpace = false;
         previousWord = "";
@@ -700,17 +702,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         int category = Character.getType(preceding);
         if (!Character.isLetterOrDigit(preceding) && category != Character.NON_SPACING_MARK
                 && category != Character.COMBINING_SPACING_MARK) return false;
-        CharSequence selected = connection.getSelectedText(0);
-        if (selected != null && selected.length() > 0) return false;
-        connection.beginBatchEdit();
-        try {
-            if (!connection.deleteSurroundingText(1, 0)) return false;
-            if (connection.commitText(". ", 1)) return true;
-            connection.commitText(" ", 1);
-            return false;
-        } finally {
-            connection.endBatchEdit();
-        }
+        return editor.replace(connection, " ", ". ");
     }
 
     @Override public void onEnter() {
@@ -760,7 +752,11 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         boolean mapping = !candidate.word && !candidate.emoji;
         boolean space = candidate.word || mapping && dictionary() && preferences.appendSpace();
         String prefix = mapping ? "" : composing.substring(0, composing.lastIndexOf(" ") + 1);
-        connection.commitText(prefix + candidate.output + (space ? " " : ""), 1);
+        if (!editor.replace(connection, displayed, prefix + candidate.output + (space ? " " : ""))) {
+            clearContext();
+            resetComposition();
+            return;
+        }
         corrected = "";
         previousWord = candidate.word ? candidate.output : "";
         suggestedSpace = candidate.word;
@@ -778,20 +774,12 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         directLetter = false;
         lastSpaceTap = -1;
         if (composing.length() == 0) return;
-        InputConnection connection = getCurrentInputConnection();
-        if (connection != null) connection.commitText(preedit(composing.toString()), 1);
         resetComposition();
     }
 
-    // commitText replaces the whole composing span and finishes it in one editor operation.
     private boolean commitLiteral(InputConnection connection, String suffix) {
-        if (composing.length() == 0) {
-            if (!candidates.isEmpty() || pendingLookup != null) resetComposition();
-            return connection.commitText(suffix, 1);
-        }
-        boolean committed = connection.commitText(preedit(composing.toString()) + suffix, 1);
-        resetComposition();
-        return committed;
+        if (composing.length() > 0 || !candidates.isEmpty() || pendingLookup != null) resetComposition();
+        return editor.insert(connection, suffix);
     }
 
     private void resetComposition() {
@@ -800,6 +788,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         directLetter = false;
         lastSpaceTap = -1;
         composing.setLength(0);
+        displayed = "";
         candidates = Collections.emptyList();
         candidatesFor = "";
         requestId++;
@@ -950,6 +939,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
             while (end > 0 && !Character.isWhitespace(before.charAt(end-1))) end--;
         }
         if (end == 0 && before.length() > 0 && Character.isLowSurrogate(before.charAt(0))) end++;
+        editor.resetCursor(-1);
         connection.deleteSurroundingText(before.length() - end, 0);
     }
 
@@ -969,7 +959,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
 
     boolean commitDictation(InputConnection connection, String words) {
         // The user may have typed another word while waiting for transcription.
-        // Preserve the keyboard's current composing span when committing the result.
+        // Append after the visible reading without repeating it.
         if (connection != getCurrentInputConnection()) return false;
         if (!selectionRange && !suppressCorrections) {
             // Only inspect the adjacent code points locally. Some editors decline context reads.
@@ -1076,7 +1066,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
                             android.icu.text.BreakIterator.getSentenceInstance(locale));
                     default -> text.trim().replaceAll("[ \\t]+", " ");
                 };
-                connection.commitText(result, 1);
+                editor.insert(connection, result);
             }
         }
     }
@@ -1102,8 +1092,9 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
                 if (destroyed || request != requestId || session != sessionId || sensitive
                         || connection != getCurrentInputConnection() || result.isEmpty()) return;
                 String word = result.get(0).output;
+                if (!editor.insert(connection, word)) return;
                 composing.append(word);
-                connection.setComposingText(word, 1);
+                displayed = word;
                 candidatesFor = word;
                 candidateLanguageFilter = preferences.disabledLanguagePairs();
                 candidates = result.subList(1, result.size());
@@ -1274,7 +1265,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         }
         commitRaw();
         clearContext();
-        connection.commitText(clip.text(), 1);
+        editor.insert(connection, clip.text());
     }
 
     @Override public void onPasteClipPart(ClipboardHistory.Clip displayed, ClipParts.Part part) {
@@ -1284,7 +1275,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         if (output == null) return;
         commitRaw();
         clearContext();
-        connection.commitText(output, 1);
+        editor.insert(connection, output);
     }
 
     @Override public void onPaste() {
@@ -1319,7 +1310,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
             return;
         }
         commitRaw();
-        connection.commitText(text, 1);
+        editor.insert(connection, text);
     }
 
     @Override public void onHideKeyboard() { commitRaw(); requestHideSelf(0); }

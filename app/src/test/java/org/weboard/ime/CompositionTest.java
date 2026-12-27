@@ -61,6 +61,7 @@ public class CompositionTest {
     private DictionaryRepository repository;
     private int editorAction;
     private int commits;
+    private int composingCalls;
     private int capsRequests;
 
     @Before public void create() throws Exception {
@@ -76,6 +77,10 @@ public class CompositionTest {
         controller = Robolectric.buildService(TestIme.class).create();
         ime = controller.get();
         connection = new BaseInputConnection(new View(context), true) {
+            @Override public boolean setComposingText(CharSequence text, int cursor) {
+                composingCalls++;
+                return super.setComposingText(text, cursor);
+            }
             @Override public boolean commitText(CharSequence text, int cursor) {
                 commits++;
                 return super.commitText(text, cursor);
@@ -116,7 +121,73 @@ public class CompositionTest {
     }
 
     private String text() { return connection.getEditable().toString(); }
-    private void type(String text) { text.codePoints().forEach(cp -> ime.onText(new String(Character.toChars(cp)))); }
+    private void assertPlain() {
+        Editable content = connection.getEditable();
+        assertEquals(0, composingCalls);
+        assertEquals(-1, BaseInputConnection.getComposingSpanStart(content));
+        assertEquals(0, content.getSpans(0, content.length(), android.text.style.UnderlineSpan.class).length);
+    }
+
+    private void type(String text) {
+        text.codePoints().forEach(cp -> {
+            ime.onText(new String(Character.toChars(cp)));
+            assertPlain();
+        });
+    }
+
+    @Test @Config(sdk = {28, 35})
+    public void plainTypingSurvivesDelayedSelectionReportsAndCorrectionUndo() throws Exception {
+        ime.info.initialSelStart = ime.info.initialSelEnd = 0;
+        ime.onStartInput(ime.info, false);
+        type("teh");
+        ime.onUpdateSelection(0, 0, 1, 1, -1, -1);
+        ime.onUpdateSelection(1, 1, 3, 3, -1, -1);
+        assertEquals("the", candidates().get(0).output);
+        ime.onSpace();
+        assertEquals("the ", text());
+        ime.onUpdateSelection(3, 3, 4, 4, -1, -1);
+        ime.onBackspace();
+        assertPlain();
+        assertEquals("teh", text());
+        ime.onUpdateSelection(4, 4, 3, 3, -1, -1);
+        ime.onBackspace();
+        assertPlain();
+        assertEquals("te", text());
+        ime.onUpdateSelection(3, 3, 2, 2, -1, -1);
+        type("h");
+        ime.onCandidate(candidates().get(0));
+        assertEquals("the ", text());
+        assertPlain();
+    }
+
+    @Test public void hostEditsAndSelectionsInvalidateReplacementsEvenBeforeCallbacks() throws Exception {
+        type("teh");
+        Candidate suggestion = candidates().get(0);
+        connection.getEditable().replace(0, 3, "new");
+        ime.onCandidate(suggestion);
+        assertEquals("new", text());
+        type(" teh");
+        suggestion = candidates().get(0);
+        connection.commitText("more", 1);
+        Selection.setSelection(connection.getEditable(), 7, 11);
+        ime.onCandidate(suggestion);
+        assertEquals("new tehmore", text());
+        assertEquals(7, Selection.getSelectionStart(connection.getEditable()));
+        assertEquals(11, Selection.getSelectionEnd(connection.getEditable()));
+    }
+
+    @Test public void ordinaryCursorMoveAbandonsEvenAnIdenticalEarlierWord() throws Exception {
+        ime.info.initialSelStart = ime.info.initialSelEnd = 0;
+        ime.onStartInput(ime.info, false);
+        type("teh");
+        ime.onRawText();
+        type(" teh");
+        Candidate suggestion = candidates().get(0);
+        Selection.setSelection(connection.getEditable(), 3);
+        ime.onUpdateSelection(7, 7, 3, 3, -1, -1);
+        ime.onCandidate(suggestion);
+        assertEquals("teh teh", text());
+    }
 
     @Test public void emojiAreOfferedAfterWordsAndReplaceOnlyTheTappedToken() throws Exception {
         type("Cake");
@@ -195,14 +266,14 @@ public class CompositionTest {
         event.recycle();
     }
 
-    @Test public void singleCommitFinishesEachWordWithoutACapsQueryInTheTouchHandler() {
+    @Test public void onePlainInsertPerKeyWithoutACapsQueryInTheTouchHandler() {
         ime.info.inputType |= InputType.TYPE_TEXT_FLAG_CAP_SENTENCES;
         ime.onStartInput(ime.info, false);
         capsRequests = 0;
         type("unmapped ");
-        assertEquals(1, commits);
+        assertEquals("unmapped ".length(), commits);
         type("world.");
-        assertEquals(2, commits);
+        assertEquals("unmapped world.".length(), commits);
         assertEquals("unmapped world.", text());
         assertEquals(-1, BaseInputConnection.getComposingSpanStart(connection.getEditable()));
         type(" ");
@@ -578,6 +649,7 @@ public class CompositionTest {
         type("ㅎㅏㄴ");
         assertTrue(text().endsWith("한"));
         ime.onBackspace();
+        assertPlain();
         assertTrue(text().endsWith("하"));
         ime.onLayout("te-IN");
         type("తఎలఉగఉ");
@@ -594,6 +666,7 @@ public class CompositionTest {
         ime.onGlide("hello");
         drain();
         assertEquals("hello", text());
+        assertPlain();
         ime.onGlide("world");
         ime.info.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD;
         ime.onStartInput(ime.info, false);
