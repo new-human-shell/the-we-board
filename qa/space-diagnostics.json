@@ -1,20 +1,13 @@
 {
   "include": [
     {
-      "label": "gboard",
-      "mode": "original-settled",
-      "run": "52138605003",
-      "artifact": "release-candidate-signed",
-      "apk": "current.apk",
-      "identity": "89f55f4240b74be8e7c3f28454185b31e3ca5f811e575ed9b4a9767aa7d42d02"
-    },
-    {
-      "label": "baseline",
-      "mode": "original-settled",
-      "run": "52138605003",
-      "artifact": "release-candidate-signed",
-      "apk": "current.apk",
-      "identity": "89f55f4240b74be8e7c3f28454185b31e3ca5f811e575ed9b4a9767aa7d42d02"
+      "label": "candidate",
+      "mode": "makeup",
+      "items": "7",
+      "run": "52142769588",
+      "artifact": "device-candidate",
+      "apk": "candidate.apk",
+      "identity": "9a8e53cf03c3129a9528a19a7627c7987c12c749"
     }
   ]
 }
