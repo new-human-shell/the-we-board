@@ -68,7 +68,7 @@ async function run(browser,asset){
      ?.querySelectorAll('.ws-file-row').length===count,{n,count});
  };
  const baseBlock={type:'files',label:'Video shelf',glob:'*.mp4',title:'{name}',subtitle:'{path} · {size}',action:'Play',wide:true};
- const audio={...baseBlock,label:'Recordings',glob:'*.wav',action:'Open'};
+ const audio={...baseBlock,label:'Recordings',glob:'*.wav',action:'Send'};
  const tool={title:'Folder browser',place:'home',blocks:[baseBlock,audio]};
  const send=async (definition,prompt)=>{
    await p.evaluate(tool=>window.proposal=tool,definition);
@@ -160,8 +160,12 @@ async function run(browser,asset){
   await events(second,'done');
   await events(third,'batch',{files:[file(4,'wav')]});await events(third,'done');
   await activeFiles(1,1);
-  await el(1,'open').first().click();
-  assert.deepEqual((await ops('open')).at(-1),{op:'open',id:third,key:file(4,'wav').key});
+  // A custom caption still opens exactly the tapped file in the native viewer.
+  const customButton=el(1,'open').first();
+  assert.equal(await customButton.innerText(),'Send');
+  const callsBeforeTap=(await ops()).length;
+  await customButton.click();
+  assert.deepEqual((await ops()).slice(callsBeforeTap),[{op:'open',id:third,key:file(4,'wav').key}]);
   const fresh=await pick(0,'*.mp4');assert.notEqual(id,fresh);
   await events(fresh,'start');
   await events(id,'batch',{files:[file(4000)]});
@@ -177,7 +181,7 @@ async function run(browser,asset){
   const cfg=JSON.parse(exported);
   assert.equal(cfg.items.length,1);assert.equal(cfg.items[0].tool.blocks.length,2);
   assert.equal(cfg.items[0].tool.blocks[0].glob,'*.mp4');
-  assert.equal(cfg.items[0].tool.blocks[1].action,'Open');
+  assert.equal(cfg.items[0].tool.blocks[1].action,'Send');
   assert.deepEqual(cfg.items[0].states,{});
   await noLeak(cfg);
   await p.locator('#ws-items button').filter({hasText:'Edit'}).first().click();
@@ -204,9 +208,20 @@ async function run(browser,asset){
   assert.equal((await ops('open')).length,0);
   await noLeak();
   await workshop();await p.click('#ws-source summary');
-  for(const bad of [{glob:'/etc/*'},{glob:'../shared'},{action:'Send'},{title:'{secret}'},{auto:true},{uri:'content://fixture'}]){
+  const invalidFields=[
+   [{glob:'/etc/*'},/relative file filter/i],
+   [{glob:'../shared'},/relative file filter/i],
+   [{action:'   '},/short label/i],
+   [{action:'x'.repeat(33)},/short label/i],
+   [{action:{name:'Send'}},/short label/i],
+   [{title:'{secret}'},/file row fields/i],
+   [{auto:true},/unsupported field.*auto/i],
+   [{uri:'content://fixture'},/unsupported field.*uri/i]
+  ];
+  for(const [bad,expectedMessage] of invalidFields){
    await p.fill('#ws-json',JSON.stringify({...tool,blocks:[{...baseBlock,...bad}]}));await p.click('#ws-check');
    assert.equal(await p.isVisible('#ws-install'),false,JSON.stringify(bad));
+   assert.match(await p.innerText('#ws-message'),expectedMessage,JSON.stringify(bad));
   }
   assert.deepEqual(errors,[]);
   console.log('PASS',app,'simulated reply, inert preview, 1007 nested results, Unicode and HTML filename, 21 pages, handoff, cancel, stale batch, reselection, two isolated blocks, edit, export, reload, import, undo, no path leakage');
