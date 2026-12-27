@@ -1,0 +1,26 @@
+case	composed	corpus_target	Gboard_text	134_text	136_text	Gboard_outcome	134_outcome	136_outcome
+1	at my hous	house	at␠my␠hous	at␠my␠hous␠	at␠my␠hous␠	no separator observed	literal	literal
+2	a couple nucleear	nuclear	a␠couple␠nuclear␠	a␠couple␠nuclear␠	a␠couple␠nuclear␠	intended	intended	intended
+3	a Western csene	scene	a␠Western␠scene␠	a␠Western␠scene␠	a␠Western␠scene␠	intended	intended	intended
+4	Your father ndver	never	Your␠father␠ndver␠	Your␠father␠never␠	Your␠father␠never␠	literal	intended	intended
+5	They are soooo	sooooo	They␠are␠soooo␠	They␠are␠soooo␠	They␠are␠soooo␠	literal	literal	literal
+6	for a mmidnight	midnight	for␠a␠midnight␠	for␠a␠midnight␠	for␠a␠mmidnight	intended	intended	no separator observed
+7	of their muoths	mouths	of␠their␠mouths␠	of␠their␠mouths␠	of␠their␠mouths␠	intended	intended	intended
+8	fairly new eelationship	relationship	fairly␠new␠relationship␠	fairly␠new␠relationship␠	fairly␠new␠relationship␠	intended	intended	intended
+9	about the advie	advice	about␠the␠advice␠	about␠the␠advie␠	about␠the␠advie␠	intended	literal	literal
+10	do you thiink	think	do␠you␠think␠	do␠you␠think␠	do␠you␠think␠	intended	intended	intended
+11	When their precoius	precious	When␠their␠precious␠	When␠their␠precious␠	When␠their␠precious␠	intended	intended	intended
+12	For the combi	Combo	For␠the␠combi␠	For␠the␠combi␠	For␠the␠combi␠	literal	literal	literal
+13	past five yeas	years	past␠five␠years␠	past␠five␠yeas␠	past␠five␠yeas␠	intended	literal	literal
+14	if you listeed	listed	if␠you␠listened␠	if␠you␠listed␠	if␠you␠listed␠	other	intended	intended
+15	clean and grils	girls	clean␠and␠girls␠	clean␠and␠girls␠	clean␠and␠girls␠	intended	intended	intended
+16	for this effkrt	effort	for␠this␠effort␠	for␠this␠effort␠	for␠this␠effort␠	intended	intended	intended
+17	fit into crtain	certain	fit␠into␠certain␠	fit␠into␠crtain␠	fit␠into␠crtain␠	intended	literal	literal
+18	is either ggross	gross	is␠either␠gross␠	is␠either␠gross␠	is␠either␠gross␠	intended	intended	intended
+19	Wesley boys wroet	wrote	Wesley␠boys␠wrote␠	Wesley␠boys␠wrote␠	Wesley␠boys␠wrote␠	intended	intended	intended
+20	It s peettty	prettty	It␠s␠peettty␠	It␠s␠peettty␠	It␠s␠peettty␠	literal	literal	literal
+21	dancing and cheerleadig	Cheerleading	dancing␠and␠cheerleading␠	dancing␠and␠cheerleadig␠	dancing␠and␠cheerleadig␠	intended	literal	literal
+22	We will meetiing	meeting	We␠will␠meeting␠	We␠will␠meeting␠	We␠will␠meeting␠	intended	intended	intended
+23	to begin moppnig	mopping	to␠begin␠mopping␠	to␠begin␠mopping␠	to␠begin␠mopping␠	intended	intended	intended
+24	true that gopgle	Google	true␠that␠gopgle␠	true␠that␠gopgle␠	true␠that␠gopgle␠	literal	literal	literal
+25	Best in memhis	Memphis	Best␠in␠Memphis␠	Best␠in␠memhis␠	Best␠in␠memhis␠	intended	literal	literal
