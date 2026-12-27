@@ -6,21 +6,9 @@ on:
     paths: ['.github/workflows/keyboard-compare.yml','tests/keyboard-comparison/**']
 permissions:
   contents: read
+  actions: read
 jobs:
-  pin:
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Pin signed release bytes for every emulator
-        run: |
-          curl -fLsS --retry 3 https://ld0.org/yhwh/android/weboard.apk -o weboard.apk
-          echo '1bc9c423dd64b8fb997c60fbde055996d92b868f644853690fd53a154393d33b  weboard.apk' | sha256sum -c -
-      - uses: actions/upload-artifact@v4
-        with:
-          name: signed-weboard-134
-          path: weboard.apk
-          retention-days: 14
   device:
-    needs: pin
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -40,6 +28,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: signed-weboard-134
+          run-id: 52137004727
+          github-token: ${{ github.token }}
           path: ${{ runner.temp }}
       - name: Prepare released WeBoard and external editor
         run: |

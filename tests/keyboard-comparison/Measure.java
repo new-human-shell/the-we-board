@@ -74,13 +74,13 @@ public final class Measure extends Instrumentation {
                 SystemClock.sleep(420);
                 JSONObject row=new JSONObject();
                 row.put("case",p[0]).put("prefix",p[1]).put("touches",p[2]).put("typed",text());
-                JSONArray before=nodes();
+                JSONArray before=freshNodes();
                 save(p[0]+"-typed.json",before.toString(1));
                 screenshot(p[0]+"-typed");
                 row.put("strip",strip(before,keys));
                 tap(keys.get("space"));SystemClock.sleep(300);
                 row.put("space",text());
-                JSONArray after=nodes();
+                JSONArray after=freshNodes();
                 row.put("next",strip(after,keys));
                 save(p[0]+"-space.json",after.toString(1));
                 if(p[0].equals("cake")||p[0].equals("predict")) screenshot(p[0]+"-space");
@@ -108,18 +108,21 @@ public final class Measure extends Instrumentation {
             boolean next=group.equals("next-word");
             String prefix=f[1]+" "+f[2]+(next?"":" ");
             String query=f[3].toLowerCase(Locale.ROOT);
-            open(prefix);
-            Map<String,Rect> keys=keyboard(nodes());
+            open(next ? f[1]+" " : prefix);
+            Map<String,Rect> keys=keyboard(freshNodes());
             if(!keys.containsKey("q")||!keys.containsKey("space"))throw new AssertionError("missing IME keys");
-            if(next)tap(keys.get("space"));
-            else for(char c:query.toCharArray()){
+            String letters=next?f[2].toLowerCase(Locale.ROOT):query;
+            for(char c:letters.toCharArray()){
                 Rect key=keys.get(String.valueOf(c));
                 if(key==null)throw new AssertionError("missing letter "+c);
                 tap(key);SystemClock.sleep(55);
             }
-            SystemClock.sleep(380);
+            if(next){SystemClock.sleep(240);tap(keys.get("space"));}
+            SystemClock.sleep(900);
             String composed=text();
-            JSONArray ranked=candidateWords(nodes(),keys);
+            JSONArray fresh=freshNodes();
+            JSONArray ranked=candidateWords(fresh,keys);
+            captureStrip("case-"+(cases.length()+1),fresh,keys);
             JSONObject row=new JSONObject();
             row.put("group",group).put("prefix",prefix).put("query",query).put("target",f[4])
                 .put("composed",composed).put("candidates",ranked);
@@ -155,6 +158,24 @@ public final class Measure extends Instrumentation {
     }
     private String text(){
         final String[] read={""};runOnMainSync(()->read[0]=editor.field.getText().toString());return read[0];
+    }
+    private JSONArray freshNodes()throws Exception{
+        if(!ui.clearCache())throw new AssertionError("Cannot refresh accessibility cache");
+        return nodes();
+    }
+    private void captureStrip(String file,JSONArray nodes,Map<String,Rect> keys)throws Exception{
+        int bottom=keys.get("q").top;
+        for(int i=0;i<nodes.length();i++){
+            JSONObject n=nodes.getJSONObject(i);Rect r=Rect.unflattenFromString(n.getString("bounds"));
+            if(r.width()>55&&n.getString("text").equals("1")&&r.top>bottom-160)bottom=Math.min(bottom,r.top);
+        }
+        Bitmap full=ui.takeScreenshot();
+        int h=155;
+        Bitmap strip=Bitmap.createBitmap(full,0,bottom-h,full.getWidth(),h);
+        try(FileOutputStream f=new FileOutputStream(new File(out,name+"-"+file+".png"))){
+            strip.compress(Bitmap.CompressFormat.PNG,100,f);
+        }
+        strip.recycle();full.recycle();
     }
     private JSONArray nodes()throws Exception {
         JSONArray a=new JSONArray();
