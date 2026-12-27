@@ -7,7 +7,20 @@ on:
 permissions:
   contents: read
 jobs:
+  pin:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Pin signed release bytes for every emulator
+        run: |
+          curl -fLsS --retry 3 https://ld0.org/yhwh/android/weboard.apk -o weboard.apk
+          echo '1bc9c423dd64b8fb997c60fbde055996d92b868f644853690fd53a154393d33b  weboard.apk' | sha256sum -c -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-weboard-134
+          path: weboard.apk
+          retention-days: 14
   device:
+    needs: pin
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -24,10 +37,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-weboard-134
+          path: ${{ runner.temp }}
       - name: Prepare released WeBoard and external editor
         run: |
-          curl -fLsS --retry 3 https://ld0.org/yhwh/android/weboard.apk -o "$RUNNER_TEMP/weboard.apk"
-          echo "f0935b251426795a94cc23911238c2cb4400ede9b272a4501fbfad57e4014a49  $RUNNER_TEMP/weboard.apk" | sha256sum -c -
+          echo "1bc9c423dd64b8fb997c60fbde055996d92b868f644853690fd53a154393d33b  $RUNNER_TEMP/weboard.apk" | sha256sum -c -
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
           tests/keyboard-comparison/build.sh "$RUNNER_TEMP/probe"
       - name: Enable hardware acceleration
