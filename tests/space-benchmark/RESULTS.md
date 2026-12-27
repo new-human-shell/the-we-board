@@ -30,3 +30,5 @@ The final dictionary adds corroboration from SCOWL. Its SHA-256 is `7bee84bb3bb8
 | Proper names | 60 | 60 → 60 preserved | 0 → 0 |
 
 Across the two blind partitions, the final candidate corrected 617 of 1,515 errors, up from 578. Incorrect replacements rose from 68 to 76. Both versions preserved the same 744 of 748 control inputs. These groups intentionally include difficult spellings and do not estimate the frequency of incorrect rewrites in ordinary prose.
+
+The final source revision is `9a8e53cf03c3129a9528a19a7627c7987c12c749`. Repeating the eight-run balanced JVM timing comparison with this release and the shipping baseline gave median 0.313 → 0.260 ms, p95 3.118 → 3.931 ms and p99 5.716 → 6.757 ms. The shared host's absolute timing varied between comparisons. Both experiments recorded a higher p95 model lookup latency for the candidate.
