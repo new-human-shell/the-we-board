@@ -102,6 +102,15 @@ public class TypingQualityTest {
         }
     }
 
+    @Test public void expandingTheLexiconKeepsEstablishedSpellingAndApostropheCorrections() {
+        for (String[] pair : new String[][]{{"begining", "beginning"}, {"commited", "committed"},
+                {"occured", "occurred"}, {"theres", "there's"}}) {
+            Candidate first = suggest(pair[0]).get(0);
+            assertEquals(pair[0], pair[1], first.output);
+            assertTrue(pair[0], first.exact);
+        }
+    }
+
     @Test public void strongPhraseEvidenceCanResolveAnOmissionInARareRealWord() {
         Candidate afterFive = typing.suggest("en-US", "yeas", "past", "five").get(0);
         assertEquals("years", afterFive.output);

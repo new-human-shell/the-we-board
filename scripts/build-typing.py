@@ -3,11 +3,14 @@
 import base64
 import collections
 import gzip
+import hashlib
+import io
 import math
 import pathlib
 import re
 import unicodedata
 import urllib.request
+import zipfile
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 DEST = REPO / "app/src/main/assets/typing"
@@ -69,6 +72,35 @@ def english_dialogue():
     return {word: int(count) for word, count in (line.rsplit(" ", 1) for line in lines)}
 
 
+def attested_inflections():
+    name = "hunspell-en_US-2026.02.25.zip"
+    data = fetch(name, "https://github.com/en-wl/wordlist/releases/download/rel-2026.02.25/" + name)
+    if hashlib.sha256(data).hexdigest() != "ac8e73310e951d88c52c2cf2ba54ceaca34f8486a81630ac8a75dc5f931179f9":
+        raise ValueError("Unexpected SCOWL US dictionary contents")
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        affixes = archive.read("en_US.aff").decode().splitlines()
+        dictionary = archive.read("en_US.dic").decode().splitlines()
+    # Only use explicit lowercase entries and their licensed -ing, past-tense
+    # and plural/third-person suffixes. Do not admit a spelling from a name.
+    rules = collections.defaultdict(list)
+    for line in affixes:
+        fields = line.split()
+        if len(fields) == 5 and fields[0] == "SFX" and fields[1] in {"G", "D", "S"}:
+            _, flag, strip, add, condition = fields
+            rules[flag].append(("" if strip == "0" else strip, add, re.compile(condition + "$")))
+    forms = set()
+    for line in dictionary:
+        base, _, flags = line.partition("/")
+        if not re.fullmatch("[a-z]+", base) or "c" in flags:
+            continue
+        forms.add(base)
+        for flag in flags:
+            for strip, add, condition in rules.get(flag, ()):
+                if base.endswith(strip) and condition.search(base):
+                    forms.add(base.removesuffix(strip) + add)
+    return forms
+
+
 def dialogue_weight(weight, count):
     # Compress subtitle counts to the same range as the LatinIME frequency weights.
     return round(0.4 * weight + 0.6 * (15 + 8 * math.log2(count))) if count else weight
@@ -109,11 +141,14 @@ def build(tag):
                     and word not in excluded and frequency >= 52 and dialogue.get(word, 0) >= 80):
                 words.setdefault(word, (word, frequency))
 
-        # LatinIME omits some everyday inflections. Admit only forms actually
-        # used in dialogue with a separately attested member of the same family.
+        # Dialogue supplies frequency, not proof of spelling. Require a separately
+        # attested spelling, an existing family, and no omitted-apostrophe collision.
+        attested = attested_inflections()
+        unpunctuated = {key.replace("'", "") for key in words if "'" in key}
         base_words = words.copy()
         for word, count in dialogue.items():
-            if word in words or word in excluded or count < 100 or not re.fullmatch(r'[a-z]{6,24}', word):
+            if (word in words or word in excluded or word in unpunctuated or word not in attested
+                    or count < 100 or not re.fullmatch(r'[a-z]{6,24}', word)):
                 continue
             for ending in ('ing', 'ed', 'ers', 'er', 's'):
                 if not word.endswith(ending):
