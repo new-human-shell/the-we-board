@@ -88,6 +88,8 @@ body {
   padding: 10px 16px;
   border-bottom: 0;
 }
+#ws-dialog .ws-head > div { min-width: 0; }
+#ws-dialog .ws-head button, #agent-done { flex: none; white-space: nowrap; }
 #ws-dialog .ws-kicker {
   font: 500 .8125rem/1.4 Roboto, system-ui, sans-serif;
   text-transform: none;
