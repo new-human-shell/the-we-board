@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.weboard.workshoptest">
+  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="30"/>
+  <application android:label="Workshop theme test" android:debuggable="true"/>
+  <instrumentation android:name=".WorkshopThemeCheck" android:targetPackage="org.weboard.workshoptest"/>
+</manifest>
