@@ -4,13 +4,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; worker-src blob:; base-uri 'none'; form-action 'none'">
 <title>My tools</title>
+<script src="appearance.js"></script>
 <link rel="stylesheet" href="base.css">
 <link rel="stylesheet" href="workshop.css">
+<link rel="stylesheet" href="weboard-settings.css">
 </head>
 <body>
 <main id="agent-home">
-  <header><span id="app-name"></span><button type="button" id="agent-done">Done</button></header>
-  <h1>My tools</h1>
+  <header><h1>My tools</h1><button type="button" id="agent-done">Done</button></header>
   <p>Installed tools can change your keyboard. Turn one off to restore the settings underneath it.</p>
   <div id="applied" role="status"></div>
   <div id="custom-keys" aria-label="Extra keyboard rows" dir="ltr"></div>

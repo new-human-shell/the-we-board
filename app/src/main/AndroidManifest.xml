@@ -119,7 +119,7 @@
         </service>
         <activity android:name="app.optagent.AgentActivity"
             android:exported="false" android:launchMode="singleTop"
-            android:theme="@android:style/Theme.Material.Light.NoActionBar"
+            android:theme="@style/AgentLaunchTheme"
             android:configChanges="keyboardHidden|keyboard|orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
             android:windowSoftInputMode="adjustResize" android:enableOnBackInvokedCallback="true"/>
         <activity android:name="app.optagent.AgentReturnActivity" android:exported="true"

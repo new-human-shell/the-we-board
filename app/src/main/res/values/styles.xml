@@ -20,4 +20,7 @@
     </style>
     <style name="BaseAppTheme" parent="AppThemeLight" />
     <style name="AppTheme" parent="BaseAppTheme" />
+    <style name="AgentLaunchTheme" parent="AppTheme">
+        <item name="android:windowDisablePreview">true</item>
+    </style>
 </resources>
