@@ -8,13 +8,26 @@ permissions:
   contents: read
   actions: read
 jobs:
+  pin:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Archive released signing bytes
+        run: |
+          curl -fLsS --retry 3 https://ld0.org/yhwh/android/weboard.apk -o current.apk
+          echo '89f55f4240b74be8e7c3f28454185b31e3ca5f811e575ed9b4a9767aa7d42d02  current.apk' | sha256sum -c -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-candidate-signed
+          path: current.apk
+          retention-days: 14
   device:
+    needs: pin
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        group: [next-word, prefix-context, typo-prefix-context, one-edit-context, literal]
+        group: [next-word, prefix-context, typo-prefix-context, one-edit-context, literal, detailed]
     env:
       GROUP: ${{ matrix.group }}
     steps:
@@ -31,10 +44,15 @@ jobs:
           run-id: 52137004727
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-candidate-signed
+          path: ${{ runner.temp }}
       - name: Prepare released WeBoard and external editor
         run: |
           echo "1bc9c423dd64b8fb997c60fbde055996d92b868f644853690fd53a154393d33b  $RUNNER_TEMP/weboard.apk" | sha256sum -c -
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          echo "89f55f4240b74be8e7c3f28454185b31e3ca5f811e575ed9b4a9767aa7d42d02  $RUNNER_TEMP/current.apk" | sha256sum -c -
           tests/keyboard-comparison/build.sh "$RUNNER_TEMP/probe"
       - name: Enable hardware acceleration
         run: |
@@ -53,3 +71,50 @@ jobs:
         with:
           name: keyboard-comparison-${{ matrix.group }}
           path: keyboard-evidence/
+
+  upgrade:
+    needs: pin
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 4a6de9adfb3d01678ee223c496c9227552f1c47c
+          persist-credentials: false
+          sparse-checkout: tests/signed-upgrade
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-candidate-signed
+          path: ${{ runner.temp }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-weboard-134
+          run-id: 52137004727
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check signed APKs and build external settings driver
+        run: |
+          echo "89f55f4240b74be8e7c3f28454185b31e3ca5f811e575ed9b4a9767aa7d42d02  $RUNNER_TEMP/current.apk" | sha256sum -c -
+          echo "1bc9c423dd64b8fb997c60fbde055996d92b868f644853690fd53a154393d33b  $RUNNER_TEMP/weboard.apk" | sha256sum -c -
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          tests/signed-upgrade/build.sh "$RUNNER_TEMP/probe"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Change settings, insert a custom mapping, update and repeat
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          script: tests/signed-upgrade/run.sh "$RUNNER_TEMP/weboard.apk" "$RUNNER_TEMP/current.apk" "$RUNNER_TEMP/probe/probe.apk"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: upgrade-134-final
+          path: upgrade-*

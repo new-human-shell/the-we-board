@@ -9,13 +9,21 @@ helper=org.weboard.keyboardprobe
 board=org.weboard.ime.preview
 gboard=com.google.android.inputmethod.latin
 adb install "$RUNNER_TEMP/weboard.apk"
+adb install -r "$RUNNER_TEMP/current.apk"
 adb install "$RUNNER_TEMP/probe/probe.apk"
 adb shell wm dismiss-keyguard
 adb shell settings put secure show_ime_with_hard_keyboard 1
 adb shell settings put system haptic_feedback_enabled 1
 adb shell dumpsys package "$board" | sed -n '/versionCode=/p;/versionName=/p' | tee keyboard-evidence/weboard-version.txt
 n=0
-for name in gboard weboard; do
+methods=(weboard)
+# The frozen reference on this same Play image is in run 52137689204.
+# Recheck both IMEs for the examples and collect full screenshots.
+case "$GROUP" in
+  detailed) methods=(gboard weboard); GROUP='' ;;
+  one-edit-context|next-word|prefix-context) methods=(gboard weboard) ;;
+esac
+for name in "${methods[@]}"; do
     pkg=$gboard
     if [[ $name == weboard ]]; then pkg=$board; fi
     method=$(adb shell ime list -a -s | tr -d '\r' | awk -v p="$pkg/" 'index($0,p)==1{print;exit}')

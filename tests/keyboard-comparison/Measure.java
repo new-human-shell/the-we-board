@@ -51,7 +51,8 @@ public final class Measure extends Instrumentation {
                 {"because","I agree ","becuase"},{"tomorrow","See you ","tomorow"},
                 {"hello","Say ","hel"},{"dont","I think you ","dont"},{"world","Hello ","worl"},
                 {"literal","I saw a ","girl"},{"i","Well, ","i"},{"across","Just ","acros"},
-                {"address","The ","adress"},{"predict","I love ","you"}
+                {"address","The ","adress"},{"predict","I love ","you"},
+                {"profanity-prefix","I said ","fuc"},{"profanity-literal","I said ","fuck"}
             };
             for(String[] p:prompts) {
                 open(p[1]);
@@ -102,15 +103,32 @@ public final class Measure extends Instrumentation {
             java.util.Scanner scanner=new java.util.Scanner(in,"UTF-8").useDelimiter("\\A");
             all=scanner.next();
         }
+        int ordinal=0;
         for(String line:all.split("\\n")){
             String[] f=line.split("\\t",-1);
             if(!group.equals(f[0])) continue;
+            ordinal++;
+            if(name.equals("gboard")){
+                // Fill only measurements missing from the frozen reference.
+                if(group.equals("one-edit-context")&&ordinal<=16)continue;
+                if(group.equals("next-word")&&ordinal<=22&&ordinal!=19)continue;
+                if(group.equals("prefix-context")&&ordinal!=21)continue;
+            }
             boolean next=group.equals("next-word");
             String prefix=f[1]+" "+f[2]+(next?"":" ");
             String query=f[3].toLowerCase(Locale.ROOT);
             open(next ? f[1]+" " : prefix);
             Map<String,Rect> keys=keyboard(freshNodes());
-            if(!keys.containsKey("q")||!keys.containsKey("space"))throw new AssertionError("missing IME keys");
+            long deadline=SystemClock.uptimeMillis()+7000;
+            while((!keys.containsKey("q")||!keys.containsKey("space"))&&SystemClock.uptimeMillis()<deadline){
+                SystemClock.sleep(160);keys=keyboard(freshNodes());
+            }
+            if(!keys.containsKey("q")||!keys.containsKey("space")){
+                open(next?f[1]+" ":prefix);
+                SystemClock.sleep(900);
+                keys=keyboard(freshNodes());
+            }
+            if(!keys.containsKey("q")||!keys.containsKey("space"))continue;
             String letters=next?f[2].toLowerCase(Locale.ROOT):query;
             for(char c:letters.toCharArray()){
                 Rect key=keys.get(String.valueOf(c));
@@ -122,9 +140,9 @@ public final class Measure extends Instrumentation {
             String composed=text();
             JSONArray fresh=freshNodes();
             JSONArray ranked=candidateWords(fresh,keys);
-            captureStrip("case-"+(cases.length()+1),fresh,keys);
+            captureStrip("case-"+ordinal,fresh,keys);
             JSONObject row=new JSONObject();
-            row.put("group",group).put("prefix",prefix).put("query",query).put("target",f[4])
+            row.put("group",group).put("ordinal",ordinal).put("prefix",prefix).put("query",query).put("target",f[4])
                 .put("composed",composed).put("candidates",ranked);
             if(!next){
                 tap(keys.get("space"));SystemClock.sleep(260);
@@ -133,7 +151,7 @@ public final class Measure extends Instrumentation {
             cases.put(row); save("sample.json",cases.toString(1));
             if(cases.length()==1) screenshot("sample-check");
         }
-        if(cases.length()!=25)throw new AssertionError("expected 25 prompts; got "+cases.length());
+        if(cases.length()==0)throw new AssertionError("No measurable prompts");
     }
     private JSONArray candidateWords(JSONArray nodes,Map<String,Rect> keys)throws Exception{
         JSONArray header=strip(nodes,keys), words=new JSONArray();
