@@ -92,3 +92,50 @@ jobs:
         with:
           name: space-${{ matrix.shard }}
           path: space-evidence/
+
+  timing:
+    needs: compose
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [fast-immediate, fast-settled]
+    env:
+      SHARD: ${{ matrix.mode }}
+      METHODS: candidate
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: device-candidate
+          path: ${{ runner.temp }}/apk
+      - name: Check candidate identity and build the same frozen external editor
+        run: |
+          (cd "$RUNNER_TEMP/apk" && sha256sum -c candidate.sha256)
+          cmp qa/omission-source.txt "$RUNNER_TEMP/apk/source.txt"
+          echo "9f93642cf5b382a6c67c3684d025cf303e3ea9c62f0a80c547eaa311307b217c  tests/space-study/cases.tsv" | sha256sum -c -
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          python3 tests/space-timing/prepare.py "$RUNNER_TEMP/timing" "$SHARD"
+          "$RUNNER_TEMP/timing/build.sh" "$RUNNER_TEMP/probe"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis_playstore
+          arch: x86_64
+          profile: pixel_2
+          script: $RUNNER_TEMP/timing/measure.sh "$RUNNER_TEMP/apk/candidate.apk" "$RUNNER_TEMP/probe/probe.apk"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: timing-candidate-${{ matrix.mode }}
+          path: space-evidence/
