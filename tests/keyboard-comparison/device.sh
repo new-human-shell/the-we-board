@@ -23,6 +23,8 @@ case "$GROUP" in
   detailed) methods=(gboard weboard); GROUP='' ;;
   one-edit-context|next-word|prefix-context) methods=(gboard weboard) ;;
 esac
+group_args=()
+if [[ -n "$GROUP" ]]; then group_args=(-e group "$GROUP"); fi
 for name in "${methods[@]}"; do
     pkg=$gboard
     if [[ $name == weboard ]]; then pkg=$board; fi
@@ -32,7 +34,7 @@ for name in "${methods[@]}"; do
     adb shell ime set "$method"
     adb shell settings get secure default_input_method | tee "keyboard-evidence/$name-selected.txt"
     adb shell dumpsys vibrator_manager > "keyboard-evidence/$name-vibrator-before.txt"
-    adb shell -n am instrument -w -e group "${GROUP:-}" -e name "$name" -e pkg "$pkg" "$helper/.Measure" | tee "keyboard-evidence/$name-run.log"
+    adb shell -n am instrument -w "${group_args[@]}" -e name "$name" -e pkg "$pkg" "$helper/.Measure" | tee "keyboard-evidence/$name-run.log"
     grep -q "result=PASS $name" "keyboard-evidence/$name-run.log" || n=1
     adb shell dumpsys vibrator_manager > "keyboard-evidence/$name-vibrator-after.txt"
 done
