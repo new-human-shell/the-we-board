@@ -150,8 +150,21 @@ public final class Measure extends Instrumentation {
     }
     private Map<String,Rect> keyboard(JSONArray nodes)throws Exception {
         Map<String,Rect> map=new HashMap<>();
+        // A prediction may itself be the single letter "a" or "I". Resolve
+        // letters only in the three physical QWERTY rows, never in the strip.
+        int firstRow=-1;
+        for(int i=0;i<nodes.length();i++){
+            JSONObject n=nodes.getJSONObject(i);
+            String d=n.getString("desc").toLowerCase(Locale.ROOT);
+            if(n.getString("text").equalsIgnoreCase("q")||d.equals("q")||d.startsWith("q, hold for")||n.getString("id").endsWith("/key_pos_0_0")){
+                Rect r=Rect.unflattenFromString(n.getString("bounds"));
+                firstRow=Math.max(firstRow,r.top);
+            }
+        }
+        if(firstRow<0)return map;
         for(int i=0;i<nodes.length();i++){
             JSONObject n=nodes.getJSONObject(i);Rect r=Rect.unflattenFromString(n.getString("bounds"));
+            if(r.top<firstRow-4)continue;
             for(String s:new String[]{n.getString("desc"),n.getString("text")}){
                 String l=s.toLowerCase(Locale.ROOT).trim();
                 if(l.matches("[a-z](,.*)?"))map.put(l.substring(0,1),r);

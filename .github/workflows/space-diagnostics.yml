@@ -28,6 +28,7 @@ jobs:
       METHODS: ${{ matrix.label }}
       SHARD: ${{ matrix.mode }}
       EXPECTED_ID: ${{ matrix.identity }}
+      ITEMS: ${{ matrix.items }}
       APK_NAME: ${{ matrix.apk }}
     steps:
       - uses: actions/checkout@v4

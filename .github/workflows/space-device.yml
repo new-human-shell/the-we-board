@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [verify/space-commit-comparison]
-    paths: ['.github/workflows/space-device.yml','tests/space-study/**']
+    paths: ['qa/baseline-space-start.txt']
 permissions:
   contents: read
   actions: read
