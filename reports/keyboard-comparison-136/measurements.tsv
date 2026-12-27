@@ -1,0 +1,376 @@
+ime	group	case	valid	target	query	context	observed	rank	candidates	space
+Gboard	literal	1	1	house	house	at my 	at my house	1	house | House | household	at my house 
+Gboard	literal	2	1	nuclear	nuclear	a couple 	a couple nuclear	1	nuclear | unclear	a couple nuclear 
+Gboard	literal	3	1	scene	scene	a Western 	a Western scene	1	scene | scenes | scenery	a Western scene 
+Gboard	literal	4	1	never	never	Your father 	Your father never	1	never | nevermind | neverending	Your father never 
+Gboard	literal	5	1	sooooo	sooooo	They are 	They are sooooo	1	sooooo | so oOoOO | spoopy	They are sooooo 
+Gboard	literal	6	1	midnight	midnight	for a 	for a midnight	1	midnight | midnights | midnight's	for a midnight 
+Gboard	literal	7	1	mouths	mouths	of their 	of their mouths	1	mouths	of their mouths 
+Gboard	literal	8	1	relationship	relationship	fairly new 	fairly new relationship	1	relationship | relationships | relationship's	fairly new relationship 
+Gboard	literal	9	1	advice	advice	about the 	about the advice	1	advice | advices	about the advice 
+Gboard	literal	10	1	think	think	do you 	do you think	1	think | emoji 🤔 | thinking	do you think 
+Gboard	literal	11	1	precious	precious	When their 	When their precious	1	precious | emoji 💕 | previous	When their precious 
+Gboard	literal	12	1	Combo	combo	For the 	For the combo	1	combo | combos | combo's	For the combo 
+Gboard	literal	13	1	years	years	past five 	past five years	1	years	past five years 
+Gboard	literal	14	1	listed	listed	if you 	if you listed	1	listed | listen | listening	if you listed 
+Gboard	literal	15	1	girls	girls	clean and 	clean and girls	1	girls | girl's | girls'	clean and girls 
+Gboard	literal	16	1	effort	effort	for this 	for this effort	1	effort | efforts | effortless	for this effort 
+Gboard	literal	17	1	certain	certain	fit into 	fit into certain	1	certain | certainly | certainty	fit into certain 
+Gboard	literal	18	1	gross	gross	is either 	is either gross	1	gross | Gross | emoji 🤢	is either gross 
+Gboard	literal	19	1	wrote	wrote	Wesley boys 	Wesley boys wrote	1	wrote | write | protein	Wesley boys wrote 
+Gboard	literal	20	1	prettty	prettty	It s 	It s prettty	1	prettty | pretty | emoji 😍	It s pretty 
+Gboard	literal	21	1	Cheerleading	cheerleading	dancing and 	dancing and cheerleading	1	cheerleading	dancing and cheerleading 
+Gboard	literal	22	1	meeting	meeting	We will 	We will meeting	1	meeting | meetings | emoji 🤝	We will meeting 
+Gboard	literal	23	1	mopping	mopping	to begin 	to begin mopping	1	mopping | hopping | mapping	to begin mopping 
+Gboard	literal	24	1	Google	google	true that 	true that google	1	google | Google | Google's	true that Google 
+Gboard	literal	25	1	Memphis	memphis	Best in 	Best in memphis	1	memphis | Memphis	Best in Memphis 
+Gboard	next-word	1	1	I		Peder and	Peder and 	2	then | I | the	
+Gboard	next-word	2	1	an		finally had	finally had 	0	to | a | the	
+Gboard	next-word	3	1	then		a reel	a reel 	0	of | and | in	
+Gboard	next-word	4	1	and		harmless secret	harmless secret 	0	of | to | school	
+Gboard	next-word	5	1	suspicious		a little	a little 	0	more | bit | better	
+Gboard	next-word	6	1	that		ultimate program	ultimate program 	0	and | for | in	
+Gboard	next-word	7	1	and		so go	so go 	0	ahead | to | get	
+Gboard	next-word	8	1	interpreted		can be	can be 	0	there | a | done	
+Gboard	next-word	9	1	do		they just	they just 	0	called | got | sent	
+Gboard	next-word	10	1	like		it seems	it seems 	2	to | like | that	
+Gboard	next-word	11	1	in		Newsgroup Service	Newsgroup service 	0	is | and | for	
+Gboard	next-word	12	1	examples		are two	are two 	0	different | of | good	
+Gboard	next-word	13	1	they		the end	the end 	0	is | of | was	
+Gboard	next-word	14	1	store		a clothing	a clothing 	3	and | for | store	
+Gboard	next-word	15	1	somewhere		and go	and go 	0	ahead | to | back	
+Gboard	next-word	16	1	Walk		our Annual	our annual 	0	is | meeting | appointment	
+Gboard	next-word	17	1	for		best place	best place 	1	for | to | in	
+Gboard	next-word	18	1	specials		Great lunch	Great lunch 	0	and | with | time	
+Gboard	next-word	19	1	is		not available	not available 	0	on | in | until	
+Gboard	next-word	20	1	kids		wife and	wife and 	0	go | I | dad	
+Gboard	next-word	21	1	a		I have	I have 	2	to | a | no	
+Gboard	next-word	22	1	a		is NOT	is not 	2	going | a | working	
+Gboard	one-edit-context	1	1	house	hous	at my 	at my hous	2	hous | house | household	at my hous
+Gboard	one-edit-context	2	1	nuclear	nucleear	a couple 	a couple nucleear	2	nucleear | nuclear | unclear	a couple nuclear 
+Gboard	one-edit-context	3	1	scene	csene	a Western 	a Western csene	2	csene | scene | scenes	a Western scene 
+Gboard	one-edit-context	4	1	never	ndver	Your father 	Your father ndver	2	ndver | never | nevermind	Your father ndver 
+Gboard	one-edit-context	5	1	sooooo	soooo	They are 	They are soooo	0	soooo | spoon | soon	They are soooo 
+Gboard	one-edit-context	6	1	midnight	mmidnight	for a 	for a mmidnight	2	mmidnight | midnight | midnights	for a midnight 
+Gboard	one-edit-context	7	1	mouths	muoths	of their 	of their muoths	2	muoths | mouths	of their mouths 
+Gboard	one-edit-context	8	1	relationship	eelationship	fairly new 	fairly new eelationship	2	eelationship | relationship | relationships	fairly new relationship 
+Gboard	one-edit-context	9	1	advice	advie	about the 	about the advie	2	advie | advice | advise	about the advice 
+Gboard	one-edit-context	10	1	think	thiink	do you 	do you thiink	2	thiink | think | thinking	do you think 
+Gboard	one-edit-context	11	1	precious	precoius	When their 	When their precoius	2	precoius | precious | previous	When their precious 
+Gboard	one-edit-context	12	1	Combo	combi	For the 	For the combi	0	combi | combination | combined	For the combi 
+Gboard	one-edit-context	13	1	years	yeas	past five 	past five yeas	2	yeas | years | yeast	past five years 
+Gboard	one-edit-context	14	1	listed	listeed	if you 	if you listeed	3	listeed | listened | listed	if you listened 
+Gboard	one-edit-context	15	1	girls	grils	clean and 	clean and grils	2	grils | girls | grills	clean and girls 
+Gboard	one-edit-context	16	1	effort	effkrt	for this 	for this effkrt	2	effkrt | effort | efforts	for this effort 
+Gboard	prefix-context	1	1	house	hou	at my 	at my hou	2	hou | house | hours	at my hou 
+Gboard	prefix-context	2	1	nuclear	nucl	a couple 	a couple nucl	2	nucl | nuclear | nucleus	a couple nucl 
+Gboard	prefix-context	3	1	scene	sce	a Western 	a Western sce	2	sce | scene | scenes	a Western sce 
+Gboard	prefix-context	4	1	never	nev	Your father 	Your father nev	2	nev | never | nevermind	Your father nev 
+Gboard	prefix-context	5	1	sooooo	soo	They are 	They are soo	0	soo | Soo | soon	They are Soo 
+Gboard	prefix-context	6	1	midnight	midn	for a 	for a midn	2	midn | midnight | min	for a midn 
+Gboard	prefix-context	7	1	mouths	mou	of their 	of their mou	3	mou | mouth | mouths	of their mou 
+Gboard	prefix-context	8	1	relationship	relati	fairly new 	fairly new relati	2	relati | relationship | relationships	fairly new relati 
+Gboard	prefix-context	9	1	advice	adv	about the 	about the adv	2	adv | advice | adventure	about the adv 
+Gboard	prefix-context	10	1	think	thi	do you 	do you thi	2	thi | think | this	do you thi 
+Gboard	prefix-context	11	1	precious	prec	When their 	When their prec	2	prec | precious | precautions	When their prec 
+Gboard	prefix-context	12	1	Combo	com	For the 	For the com	0	com | compliment | company	For the com 
+Gboard	prefix-context	13	1	years	yea	past five 	past five yea	2	yea | years | year	past five yea 
+Gboard	prefix-context	14	1	listed	lis	if you 	if you lis	0	lis | listen | Lisa	if you lis 
+Gboard	prefix-context	15	1	girls	gir	clean and 	clean and gir	2	gir | girls | girl	clean and gir 
+Gboard	prefix-context	16	1	effort	eff	for this 	for this eff	2	eff | effort | effect	for this eff 
+Gboard	prefix-context	17	1	certain	cert	fit into 	fit into cert	2	cert | certain | certainly	fit into cert 
+Gboard	prefix-context	18	1	gross	gro	is either 	is either gro	0	gro | group | ground	is either gro 
+Gboard	prefix-context	19	1	wrote	wro	Wesley boys 	Wesley boys wro	3	wro | wrong | wrote	Wesley boys wro 
+Gboard	prefix-context	20	1	prettty	pret	It s 	It s pret	0	pret | pretty | Pret	It s pret 
+Gboard	prefix-context	21	1	Cheerleading	cheerl	dancing and 	dancing and cheerl	3	cheerl | cheerleader | cheerleading	dancing and cheerl 
+Gboard	prefix-context	22	1	meeting	meet	We will 	We will meet	2	meet | meeting | meetings	We will meet 
+Gboard	prefix-context	23	1	mopping	mopp	to begin 	to begin mopp	2	mopp | mopping | mopped	to begin mopp 
+Gboard	prefix-context	24	1	Google	goo	true that 	true that goo	0	goo | good | emoji 👍 | emoji 😊	true that goo 
+Gboard	prefix-context	25	1	Memphis	memp	Best in 	Best in memp	2	memp | Memphis | memo	Best in memp 
+Gboard	typo-prefix-context	1	1	house	ou	at my 	at my ou	0	ou | outfit | OU	at my ou 
+Gboard	typo-prefix-context	2	1	nuclear	nnucl	a couple 	a couple nnucl	2	nnucl | nuclear | nucleus	a couple nnucl 
+Gboard	typo-prefix-context	3	1	scene	cse	a Western 	a Western cse	0	cse | case | CSE	a Western case 
+Gboard	typo-prefix-context	4	1	never	jev	Your father 	Your father jev	0	jev | Kevin | he	Your father jev 
+Gboard	typo-prefix-context	5	1	sooooo	so	They are 	They are so	0	so | some | sold	They are so 
+Gboard	typo-prefix-context	6	1	midnight	middn	for a 	for a middn	2	middn | midnight | middle	for a middn 
+Gboard	typo-prefix-context	7	1	mouths	omu	of their 	of their omu	3	omu | mouth | mouths	of their omu 
+Gboard	typo-prefix-context	8	1	relationship	relafi	fairly new 	fairly new relafi	2	relafi | relationship | relaxing	fairly new relafi 
+Gboard	typo-prefix-context	9	1	advice	dv	about the 	about the dv	0	dv | DV | DVDs	about the dv 
+Gboard	typo-prefix-context	10	1	think	thhi	do you 	do you thhi	2	thhi | think | emoji 💬 | emoji 🤔	do you thhi 
+Gboard	typo-prefix-context	11	1	precious	perc	When their 	When their perc	0	perc | PERC | percentage	When their perc 
+Gboard	typo-prefix-context	12	1	Combo	con	For the 	For the con	0	con | confusion | confirmation	For the con 
+Gboard	typo-prefix-context	13	1	years	ea	past five 	past five ea	0	ea | eh | ex	past five ea 
+Gboard	typo-prefix-context	14	1	listed	liis	if you 	if you liis	0	liis | listen | Lisa	if you liis 
+Gboard	typo-prefix-context	15	1	girls	igr	clean and 	clean and igr	0	igr | girly | girl	clean and igr 
+Gboard	typo-prefix-context	16	1	effort	sff	for this 	for this sff	0	sff | off | offer	for this sff 
+Gboard	typo-prefix-context	17	1	certain	cet	fit into 	fit into cet	3	cet | Cetaphil | certain	fit into cet 
+Gboard	typo-prefix-context	18	1	gross	groo	is either 	is either groo	0	groo | grooming | groomed	is either groo 
+Gboard	typo-prefix-context	19	1	wrote	rwo	Wesley boys 	Wesley boys rwo	0	rwo | row | two	Wesley boys rwo 
+Gboard	typo-prefix-context	20	1	prettty	lret	It s 	It s lret	0	lret | let | pretty	It s lret 
+Gboard	typo-prefix-context	21	1	Cheerleading	cherl	dancing and 	dancing and cherl	0	cherl | Cheryl | cheerleader	dancing and cherl 
+Gboard	typo-prefix-context	22	1	meeting	meeet	We will 	We will meeet	3	meeet | meet | meeting	We will meet 
+Gboard	typo-prefix-context	23	1	mopping	ompp	to begin 	to begin ompp	2	ompp | mopping | opposite	to begin ompp 
+Gboard	typo-prefix-context	24	1	Google	boo	true that 	true that boo	0	boo | book | books	true that boo 
+Gboard	typo-prefix-context	25	1	Memphis	mep	Best in 	Best in mep	2	mep | Memphis | men	Best in mep 
+Gboard	next-word	23	1	must		Definitely a	Definitely a 	0	better | good | different	
+Gboard	next-word	24	1	this		did find	did find 	0	a | out | the	
+Gboard	next-word	25	1	it		Really enjoyed	Really enjoyed 	2	the | it | your	
+Gboard	one-edit-context	17	1	certain	crtain	fit into 	fit into crtain	2	crtain | certain | curtain	fit into certain 
+Gboard	one-edit-context	18	1	gross	ggross	is either 	is either ggross	2	ggross | gross | Gross	is either gross 
+Gboard	one-edit-context	19	1	wrote	wroet	Wesley boys 	Wesley boys wroet	2	wroet | wrote | wort	Wesley boys wrote 
+Gboard	one-edit-context	20	1	prettty	peettty	It s 	It s peettty	0	peettty | pretty | petty	It s peettty 
+Gboard	one-edit-context	21	1	Cheerleading	cheerleadig	dancing and 	dancing and cheerleadig	2	cheerleadig | cheerleading | cheerleading peettty	dancing and cheerleading 
+Gboard	one-edit-context	22	1	meeting	meetiing	We will 	We will meetiing	2	meetiing | meeting | meetings	We will meeting 
+Gboard	one-edit-context	23	1	mopping	moppnig	to begin 	to begin moppnig	2	moppnig | mopping | mopping peettty	to begin mopping 
+Gboard	one-edit-context	24	1	Google	gopgle	true that 	true that gopgle	2	gopgle | google | Google	true that gopgle 
+Gboard	one-edit-context	25	1	Memphis	memhis	Best in 	Best in memhis	2	memhis | Memphis | Memphis's	Best in Memphis 
+WeBoard 134	literal	1	1	house	house	at my 	at my house	1	house | houses | 𒂍	at my house 
+WeBoard 134	literal	2	1	nuclear	nuclear	a couple 	a couple nuclear	1	nuclear | unclear	a couple nuclear 
+WeBoard 134	literal	3	1	scene	scene	a Western 	a Western scene	1	scene | scenes | scenery	a Western scene 
+WeBoard 134	literal	4	1	never	never	Your father 	Your father never	1	never | nevertheless | Nevers	Your father never 
+WeBoard 134	literal	5	1	sooooo	sooooo	They are 	They are sooooo	0	voodoo	They are sooooo 
+WeBoard 134	literal	6	1	midnight	midnight	for a 	for a midnight	1	midnight | Midnight's | midnights	for a midnight 
+WeBoard 134	literal	7	1	mouths	mouths	of their 	of their mouths	1	mouths | mouth's	of their mouths 
+WeBoard 134	literal	8	1	relationship	relationship	fairly new 	fairly new relationship	1	relationship | relationships | relationship's	fairly new relationship 
+WeBoard 134	literal	9	1	advice	advice	about the 	about the advice	1	advice	about the advice 
+WeBoard 134	literal	10	1	think	think	do you 	do you think	1	think | thinks | 𓀁	do you think 
+WeBoard 134	literal	11	1	precious	precious	When their 	When their precious	1	precious | previous | 𒆬	When their precious 
+WeBoard 134	literal	12	1	Combo	combo	For the 	For the combo	1	combo | combos	For the combo 
+WeBoard 134	literal	13	1	years	years	past five 	past five years	1	years | year's | tears	past five years 
+WeBoard 134	literal	14	1	listed	listed	if you 	if you listed	1	listed | Lister | lusted	if you listed 
+WeBoard 134	literal	15	1	girls	girls	clean and 	clean and girls	1	girls | girl's | girls'	clean and girls 
+WeBoard 134	literal	16	1	effort	effort	for this 	for this effort	1	effort | efforts | effortless	for this effort 
+WeBoard 134	literal	17	1	certain	certain	fit into 	fit into certain	1	certain | certainly | certainty	fit into certain 
+WeBoard 134	literal	18	1	gross	gross	is either 	is either gross	1	gross | cross | grossed	is either gross 
+WeBoard 134	literal	19	1	wrote	wrote	Wesley boys 	Wesley boys wrote	1	wrote | write	Wesley boys wrote 
+WeBoard 134	literal	20	1	prettty	prettty	It s 	It s prettty	0	pretty | petty	It s pretty 
+WeBoard 134	literal	21	1	Cheerleading	cheerleading	dancing and 	dancing and cheerleading	0	cheerleader | cheerleaders	dancing and cheerleading 
+WeBoard 134	literal	22	1	meeting	meeting	We will 	We will meeting	1	meeting | meetings | meeting's	We will meeting 
+WeBoard 134	literal	23	1	mopping	mopping	to begin 	to begin mopping	1	mopping | lopping	to begin mopping 
+WeBoard 134	literal	24	1	Google	google	true that 	true that google	1	Google | googled | Google's	true that google 
+WeBoard 134	literal	25	1	Memphis	memphis	Best in 	Best in memphis	1	Memphis | Memphis's	Best in memphis 
+WeBoard 134	next-word	1	1	I		Peder and	Peder and 	0	the | other | then	
+WeBoard 134	next-word	2	1	an		finally had	finally had 	0	been | to | no	
+WeBoard 134	next-word	3	1	then		a reel	a reel 	0		
+WeBoard 134	next-word	4	1	and		harmless secret	harmless secret 	0	of | to	
+WeBoard 134	next-word	5	1	suspicious		a little	a little 	0	bit | more | or	
+WeBoard 134	next-word	6	1	that		ultimate program	ultimate program 	0	is | in | and	
+WeBoard 134	next-word	7	1	and		so go	so go 	0	to | on | 𒁻	
+WeBoard 134	next-word	8	1	interpreted		can be	can be 	0	used | able | there	
+WeBoard 134	next-word	9	1	do		they just	they just 	0	as | like | one	
+WeBoard 134	next-word	10	1	like		it seems	it seems 	2	to | like | that	
+WeBoard 134	next-word	11	1	in		Newsgroup Service	Newsgroup service 	0	to | and | is	
+WeBoard 134	next-word	12	1	examples		are two	are two 	0	years | weeks | 廾	
+WeBoard 134	next-word	13	1	they		the end	the end 	0	of | up | to	
+WeBoard 134	next-word	14	1	store		a clothing	a clothing 	0	and	
+WeBoard 134	next-word	15	1	somewhere		and go	and go 	0	to | on | 𒁻	
+WeBoard 134	next-word	16	1	Walk		our Annual	our annual 	0	meeting | conference | report	
+WeBoard 134	next-word	17	1	for		best place	best place 	0	in | to | of	
+WeBoard 134	next-word	18	1	specials		Great lunch	Great lunch 	0	and | at | with	
+WeBoard 134	next-word	19	1	is		not available	not available 	0	to | for | in	
+WeBoard 134	next-word	20	1	kids		wife and	wife and 	0	the | other | then	
+WeBoard 134	next-word	21	1	a		I have	I have 	2	been | a | to	
+WeBoard 134	next-word	22	1	a		is NOT	is not 	0	be | only | 未	
+WeBoard 134	next-word	23	1	must		Definitely a	Definitely a 	0	good | great | nice	
+WeBoard 134	next-word	24	1	this		did find	did find 	0	out | the | that	
+WeBoard 134	next-word	25	1	it		Really enjoyed	Really enjoyed 	0	the | by | this	
+WeBoard 134	one-edit-context	1	1	house	hous	at my 	at my hous	1	house | houses | 𒂍	at my hous 
+WeBoard 134	one-edit-context	2	1	nuclear	nucleear	a couple 	a couple nucleear	1	nuclear | unclear | clear	a couple nuclear 
+WeBoard 134	one-edit-context	3	1	scene	csene	a Western 	a Western csene	1	scene | scenes | sense	a Western scene 
+WeBoard 134	one-edit-context	4	1	never	ndver	Your father 	Your father ndver	1	never | under | fever	Your father never 
+WeBoard 134	one-edit-context	5	1	sooooo	soooo	They are 	They are soooo	0	sloop | spool | spoon	They are soooo 
+WeBoard 134	one-edit-context	6	1	midnight	mmidnight	for a 	for a mmidnight	1	midnight	for a midnight 
+WeBoard 134	one-edit-context	7	1	mouths	muoths	of their 	of their muoths	1	mouths | mouth | months	of their mouths 
+WeBoard 134	one-edit-context	8	1	relationship	eelationship	fairly new 	fairly new eelationship	1	relationship | relationships	fairly new relationship 
+WeBoard 134	one-edit-context	9	1	advice	advie	about the 	about the advie	1	advice | David | Davis	about the advie 
+WeBoard 134	one-edit-context	10	1	think	thiink	do you 	do you thiink	1	think | thank | thinks	do you think 
+WeBoard 134	one-edit-context	11	1	precious	precoius	When their 	When their precoius	1	precious | previous | precocious	When their precious 
+WeBoard 134	one-edit-context	12	1	Combo	combi	For the 	For the combi	0	combined | combine | combination	For the combi 
+WeBoard 134	one-edit-context	13	1	years	yeas	past five 	past five yeas	0	yeast | yeas | yeasts	past five yeas 
+WeBoard 134	one-edit-context	14	1	listed	listeed	if you 	if you listeed	1	listed | listened | listen	if you listed 
+WeBoard 134	one-edit-context	15	1	girls	grils	clean and 	clean and grils	1	girls | grills | grips	clean and girls 
+WeBoard 134	one-edit-context	16	1	effort	effkrt	for this 	for this effkrt	1	effort | efforts | effect	for this effort 
+WeBoard 134	one-edit-context	17	1	certain	crtain	fit into 	fit into crtain	1	certain | train | curtain	fit into crtain 
+WeBoard 134	one-edit-context	18	1	gross	ggross	is either 	is either ggross	1	gross | cross | grows	is either gross 
+WeBoard 134	one-edit-context	19	1	wrote	wroet	Wesley boys 	Wesley boys wroet	1	wrote | write | worst	Wesley boys wrote 
+WeBoard 134	one-edit-context	20	1	prettty	peettty	It s 	It s peettty	0	pretty | petty	It s peettty 
+WeBoard 134	one-edit-context	21	1	Cheerleading	cheerleadig	dancing and 	dancing and cheerleadig	0	cheerleader | cheerleaders	dancing and cheerleadig 
+WeBoard 134	one-edit-context	22	1	meeting	meetiing	We will 	We will meetiing	1	meeting | meetings | melting	We will meeting 
+WeBoard 134	one-edit-context	23	1	mopping	moppnig	to begin 	to begin moppnig	1	mopping | popping | mapping	to begin mopping 
+WeBoard 134	one-edit-context	24	1	Google	gopgle	true that 	true that gopgle	1	Google | topple | giggle	true that gopgle 
+WeBoard 134	one-edit-context	25	1	Memphis	memhis	Best in 	Best in memhis	1	Memphis | memos | memoirs	Best in memhis 
+WeBoard 134	prefix-context	1	1	house	hou	at my 	at my hou	1	house | you | 方	at my hou 
+WeBoard 134	prefix-context	2	1	nuclear	nucl	a couple 	a couple nucl	1	nuclear | nucleus | nuclei	a couple nucl 
+WeBoard 134	prefix-context	3	1	scene	sce	a Western 	a Western sce	1	scene | scenes | scent	a Western sce 
+WeBoard 134	prefix-context	4	1	never	nev	Your father 	Your father nev	1	never | Nev | Nevada	Your father nev 
+WeBoard 134	prefix-context	5	1	sooooo	soo	They are 	They are soo	0	so | soon | sooner	They are soo 
+WeBoard 134	prefix-context	6	1	midnight	midn	for a 	for a midn	2	mind | midnight | mid	for a mind 
+WeBoard 134	prefix-context	7	1	mouths	mou	of their 	of their mou	0	mouth | Mount | 谋	of their mou 
+WeBoard 134	prefix-context	8	1	relationship	relati	fairly new 	fairly new relati	0	relative | relation | relations	fairly new relati 
+WeBoard 134	prefix-context	9	1	advice	adv	about the 	about the adv	1	advice | advance | 𒀜𒄄𒄄	about the adv 
+WeBoard 134	prefix-context	10	1	think	thi	do you 	do you thi	2	this | think | 𒆉	do you thi 
+WeBoard 134	prefix-context	11	1	precious	prec	When their 	When their prec	2	precise | precious | 𒆬	When their prec 
+WeBoard 134	prefix-context	12	1	Combo	com	For the 	For the com	0	com | come | 𒈌	For the com 
+WeBoard 134	prefix-context	13	1	years	yea	past five 	past five yea	2	yeah | years | year	past five yea 
+WeBoard 134	prefix-context	14	1	listed	lis	if you 	if you lis	0	list | listen | is	if you lis 
+WeBoard 134	prefix-context	15	1	girls	gir	clean and 	clean and gir	2	girl | girls | 𒊩	clean and gir 
+WeBoard 134	prefix-context	16	1	effort	eff	for this 	for this eff	2	effect | effort | effects	for this eff 
+WeBoard 134	prefix-context	17	1	certain	cert	fit into 	fit into cert	1	certain | certainly | cert	fit into cert 
+WeBoard 134	prefix-context	18	1	gross	gro	is either 	is either gro	0	group | grow | 𒆠	is either gro 
+WeBoard 134	prefix-context	19	1	wrote	wro	Wesley boys 	Wesley boys wro	2	wrong | wrote | 非	Wesley boys wro 
+WeBoard 134	prefix-context	20	1	prettty	pret	It s 	It s pret	0	pretty | pretend | pretext	It s pret 
+WeBoard 134	prefix-context	21	1	Cheerleading	cheerl	dancing and 	dancing and cheerl	0	cheerleader | cheerleaders | cheer	dancing and cheerl 
+WeBoard 134	prefix-context	22	1	meeting	meet	We will 	We will meet	2	meet | meeting | 米	We will meet 
+WeBoard 134	prefix-context	23	1	mopping	mopp	to begin 	to begin mopp	2	mop | mopping | 専	to begin mopp 
+WeBoard 134	prefix-context	24	1	Google	goo	true that 	true that goo	0	goo | good | 𒅆𒂟	true that goo 
+WeBoard 134	prefix-context	25	1	Memphis	memp	Best in 	Best in memp	1	Memphis | memo | kelp	Best in memp 
+WeBoard 134	typo-prefix-context	1	1	house	ou	at my 	at my ou	0	out | our | 王	at my ou 
+WeBoard 134	typo-prefix-context	2	1	nuclear	nnucl	a couple 	a couple nnucl	0	annual | snuck	a couple nnucl 
+WeBoard 134	typo-prefix-context	3	1	scene	cse	a Western 	a Western cse	0	use | SCE | CSS	a Western cse 
+WeBoard 134	typo-prefix-context	4	1	never	jev	Your father 	Your father jev	0	Jevons | Kev | MeV	Your father jev 
+WeBoard 134	typo-prefix-context	5	1	sooooo	so	They are 	They are so	0	so | some | 礎	They are so 
+WeBoard 134	typo-prefix-context	6	1	midnight	middn	for a 	for a middn	0	maiden | middle | midst	for a middn 
+WeBoard 134	typo-prefix-context	7	1	mouths	omu	of their 	of their omu	0	IMU | SMU | OSU	of their omu 
+WeBoard 134	typo-prefix-context	8	1	relationship	relafi	fairly new 	fairly new relafi	0	relax | relate | relay	fairly new relafi 
+WeBoard 134	typo-prefix-context	9	1	advice	dv	about the 	about the dv	0	DVD | DVDs | DVR	about the dv 
+WeBoard 134	typo-prefix-context	10	1	think	thhi	do you 	do you thhi	0	Thai	do you thhi 
+WeBoard 134	typo-prefix-context	11	1	precious	perc	When their 	When their perc	0	percent | Percy | perch	When their perc 
+WeBoard 134	typo-prefix-context	12	1	Combo	con	For the 	For the con	0	con | control | 𒈓	For the con 
+WeBoard 134	typo-prefix-context	13	1	years	ea	past five 	past five ea	0	each | eat | 𒆠	past five ea 
+WeBoard 134	typo-prefix-context	14	1	listed	liis	if you 	if you liis	0	like | Luis | Lois	if you liis 
+WeBoard 134	typo-prefix-context	15	1	girls	igr	clean and 	clean and igr	0	IFR | ICR | IG	clean and igr 
+WeBoard 134	typo-prefix-context	16	1	effort	sff	for this 	for this sff	0	SF | off | SFR	for this sff 
+WeBoard 134	typo-prefix-context	17	1	certain	cet	fit into 	fit into cet	0	get | cetera | let	fit into get 
+WeBoard 134	typo-prefix-context	18	1	gross	groo	is either 	is either groo	0	groom | groove | Groot	is either groo 
+WeBoard 134	typo-prefix-context	19	1	wrote	rwo	Wesley boys 	Wesley boys rwo	0	two | row | REO	Wesley boys rwo 
+WeBoard 134	typo-prefix-context	20	1	prettty	lret	It s 	It s lret	0	let | meet | prey	It s lret 
+WeBoard 134	typo-prefix-context	21	1	Cheerleading	cherl	dancing and 	dancing and cherl	0	Cheryl | cheek | cheer	dancing and cherl 
+WeBoard 134	typo-prefix-context	22	1	meeting	meeet	We will 	We will meeet	0	meet | meets | sweet	We will meet 
+WeBoard 134	typo-prefix-context	23	1	mopping	ompp	to begin 	to begin ompp	0	MPP | opp	to begin ompp 
+WeBoard 134	typo-prefix-context	24	1	Google	boo	true that 	true that boo	0	boo | book | 𓏛	true that boo 
+WeBoard 134	typo-prefix-context	25	1	Memphis	mep	Best in 	Best in mep	0	me | men | Mel	Best in mep 
+WeBoard 136	literal	1	1	house	house	at my 	at my house	1	house | houses | 𒂍	at my house 
+WeBoard 136	literal	2	1	nuclear	nuclear	a couple 	a couple nuclear	1	nuclear | unclear	a couple nuclear 
+WeBoard 136	literal	3	1	scene	scene	a Western 	a Western scene	1	scene | scenes | scenery	a Western scene 
+WeBoard 136	literal	4	1	never	never	Your father 	Your father never	1	never | nevertheless | Nevers	Your father never 
+WeBoard 136	literal	5	1	sooooo	sooooo	They are 	They are sooooo	0	voodoo	They are sooooo 
+WeBoard 136	literal	6	1	midnight	midnight	for a 	for a midnight	1	midnight | Midnight's | midnights	for a midnight 
+WeBoard 136	literal	7	1	mouths	mouths	of their 	of their mouths	1	mouths | mouth's	of their mouths 
+WeBoard 136	literal	8	1	relationship	relationship	fairly new 	fairly new relationship	1	relationship | relationships | relationship's	fairly new relationship 
+WeBoard 136	literal	9	1	advice	advice	about the 	about the advice	1	advice	about the advice 
+WeBoard 136	literal	10	1	think	think	do you 	do you think	1	think | thinks | 𓀁	do you think 
+WeBoard 136	literal	11	1	precious	precious	When their 	When their precious	1	precious | previous | 𒆬	When their precious 
+WeBoard 136	literal	12	1	Combo	combo	For the 	For the combo	1	combo | combos	For the combo 
+WeBoard 136	literal	13	1	years	years	past five 	past five years	1	years | year's | tears	past five years 
+WeBoard 136	literal	14	1	listed	listed	if you 	if you listed	1	listed | Lister | lusted	if you listed 
+WeBoard 136	literal	15	1	girls	girls	clean and 	clean and girls	1	girls | girl's | girls'	clean and girls 
+WeBoard 136	literal	16	1	effort	effort	for this 	for this effort	1	effort | efforts | effortless	for this effort 
+WeBoard 136	literal	17	1	certain	certain	fit into 	fit into certain	1	certain | certainly | certainty	fit into certain 
+WeBoard 136	literal	18	1	gross	gross	is either 	is either gross	1	gross | cross | grossed	is either gross 
+WeBoard 136	literal	19	1	wrote	wrote	Wesley boys 	Wesley boys wrote	1	wrote | write	Wesley boys wrote 
+WeBoard 136	literal	20	1	prettty	prettty	It s 	It s prettty	0	pretty | petty	It s pretty 
+WeBoard 136	literal	21	1	Cheerleading	cheerleading	dancing and 	dancing and cheerleading	0	cheer leading | cheerleader | cheerleaders	dancing and cheerleading 
+WeBoard 136	literal	22	1	meeting	meeting	We will 	We will meeting	1	meeting | meetings | meeting's	We will meeting 
+WeBoard 136	literal	23	1	mopping	mopping	to begin 	to begin mopping	1	mopping | lopping	to begin mopping 
+WeBoard 136	literal	24	1	Google	google	true that 	true that google	1	Google | googled | Google's	true that google 
+WeBoard 136	literal	25	1	Memphis	memphis	Best in 	Best in memphis	1	Memphis | Memphis's	Best in memphis 
+WeBoard 136	next-word	1	1	I		Peder and	Peder and 	1	I | the | then	
+WeBoard 136	next-word	2	1	an		finally had	finally had 	0	a | to | been	
+WeBoard 136	next-word	3	1	then		a reel	a reel 	0		
+WeBoard 136	next-word	4	1	and		harmless secret	harmless secret 	0	service | police | life	
+WeBoard 136	next-word	5	1	suspicious		a little	a little 	0	bit | more | things	
+WeBoard 136	next-word	6	1	that		ultimate program	ultimate program 	2	and | that | to	
+WeBoard 136	next-word	7	1	and		so go	so go 	0	to | out | 𒁻	
+WeBoard 136	next-word	8	1	interpreted		can be	can be 	0	a | the | able	
+WeBoard 136	next-word	9	1	do		they just	they just 	0	a | the | like	
+WeBoard 136	next-word	10	1	like		it seems	it seems 	2	to | like | that	
+WeBoard 136	next-word	11	1	in		Newsgroup Service	Newsgroup service 	0	and | is | to	
+WeBoard 136	next-word	12	1	examples		are two	are two 	0	years | or | 廾	
+WeBoard 136	next-word	13	1	they		the end	the end 	0	of | up | to	
+WeBoard 136	next-word	14	1	store		a clothing	a clothing 	0	and | I | is	
+WeBoard 136	next-word	15	1	somewhere		and go	and go 	0	to | out | 𒁻	
+WeBoard 136	next-word	16	1	Walk		our Annual	our annual 	0	fee | membership | budget	
+WeBoard 136	next-word	17	1	for		best place	best place 	0	to | in | and	
+WeBoard 136	next-word	18	1	specials		Great lunch	Great lunch 	0	and | time | hour	
+WeBoard 136	next-word	19	1	is		not available	not available 	0	for | to | at	
+WeBoard 136	next-word	20	1	kids		wife and	wife and 	0	I | the | then	
+WeBoard 136	next-word	21	1	a		I have	I have 	1	a | to | been	
+WeBoard 136	next-word	22	1	a		is NOT	is not 	1	a | sure | 未	
+WeBoard 136	next-word	23	1	must		Definitely a	Definitely a 	0	lot | little | good	
+WeBoard 136	next-word	24	1	this		did find	did find 	0	out | a | that	
+WeBoard 136	next-word	25	1	it		Really enjoyed	Really enjoyed 	1	it | talking | that	
+WeBoard 136	one-edit-context	1	1	house	hous	at my 	at my hous	1	house | houses | 𒂍	at my hous 
+WeBoard 136	one-edit-context	2	1	nuclear	nucleear	a couple 	a couple nucleear	1	nuclear | unclear | clear	a couple nuclear 
+WeBoard 136	one-edit-context	3	1	scene	csene	a Western 	a Western csene	1	scene | scenes | scenery	a Western scene 
+WeBoard 136	one-edit-context	4	1	never	ndver	Your father 	Your father ndver	1	never | under | fever	Your father never 
+WeBoard 136	one-edit-context	5	1	sooooo	soooo	They are 	They are soooo	0	sloop | spook | spool	They are soooo 
+WeBoard 136	one-edit-context	6	1	midnight	mmidnight	for a 	for a mmidnight	1	midnight | Midnight's | midnights	for a mmidnight
+WeBoard 136	one-edit-context	7	1	mouths	muoths	of their 	of their muoths	1	mouths | mouth | months	of their mouths 
+WeBoard 136	one-edit-context	8	1	relationship	eelationship	fairly new 	fairly new eelationship	1	relationship | relationships | relationship's	fairly new relationship 
+WeBoard 136	one-edit-context	9	1	advice	advie	about the 	about the advie	1	advice | David | Davis	about the advie 
+WeBoard 136	one-edit-context	10	1	think	thiink	do you 	do you thiink	1	think | thinks | thinking	do you think 
+WeBoard 136	one-edit-context	11	1	precious	precoius	When their 	When their precoius	1	precious | previous | preciously	When their precious 
+WeBoard 136	one-edit-context	12	1	Combo	combi	For the 	For the combi	0	combined | combine | combination	For the combi 
+WeBoard 136	one-edit-context	13	1	years	yeas	past five 	past five yeas	0	yeast | yeas | yeasts	past five yeas 
+WeBoard 136	one-edit-context	14	1	listed	listeed	if you 	if you listeed	1	listed | listened | listen	if you listed 
+WeBoard 136	one-edit-context	15	1	girls	grils	clean and 	clean and grils	1	girls | grills | grisly	clean and girls 
+WeBoard 136	one-edit-context	16	1	effort	effkrt	for this 	for this effkrt	1	effort | efforts | effortless	for this effort 
+WeBoard 136	one-edit-context	17	1	certain	crtain	fit into 	fit into crtain	1	certain | train | curtain	fit into crtain 
+WeBoard 136	one-edit-context	18	1	gross	ggross	is either 	is either ggross	1	gross | cross | grows	is either gross 
+WeBoard 136	one-edit-context	19	1	wrote	wroet	Wesley boys 	Wesley boys wroet	1	wrote | write | worst	Wesley boys wrote 
+WeBoard 136	one-edit-context	20	1	prettty	peettty	It s 	It s peettty	0	pretty | petty	It s peettty 
+WeBoard 136	one-edit-context	21	1	Cheerleading	cheerleadig	dancing and 	dancing and cheerleadig	0	cheerleader | cheerleaders	dancing and cheerleadig 
+WeBoard 136	one-edit-context	22	1	meeting	meetiing	We will 	We will meetiing	1	meeting | meetings | meeting's	We will meeting 
+WeBoard 136	one-edit-context	23	1	mopping	moppnig	to begin 	to begin moppnig	1	mopping | popping | mapping	to begin mopping 
+WeBoard 136	one-edit-context	24	1	Google	gopgle	true that 	true that gopgle	1	Google | googled | Google's	true that gopgle 
+WeBoard 136	one-edit-context	25	1	Memphis	memhis	Best in 	Best in memhis	1	Memphis | memos | memoirs	Best in memhis 
+WeBoard 136	prefix-context	1	1	house	hou	at my 	at my hou	1	house | you | 方	at my hou 
+WeBoard 136	prefix-context	2	1	nuclear	nucl	a couple 	a couple nucl	1	nuclear | uncle | nucleus	a couple nucl 
+WeBoard 136	prefix-context	3	1	scene	sce	a Western 	a Western sce	1	scene | scenes | scent	a Western sce 
+WeBoard 136	prefix-context	4	1	never	nev	Your father 	Your father nev	1	never | Nev | Nevada	Your father nev 
+WeBoard 136	prefix-context	5	1	sooooo	soo	They are 	They are soo	0	so | soon | sooner	They are soo 
+WeBoard 136	prefix-context	6	1	midnight	midn	for a 	for a midn	2	mind | midnight | minds	for a mind 
+WeBoard 136	prefix-context	7	1	mouths	mou	of their 	of their mou	0	mouth | Mount | 谋	of their mou 
+WeBoard 136	prefix-context	8	1	relationship	relati	fairly new 	fairly new relati	0	relative | relation | relations	fairly new relati 
+WeBoard 136	prefix-context	9	1	advice	adv	about the 	about the adv	1	advice | advance | 𒀜𒄄𒄄	about the adv 
+WeBoard 136	prefix-context	10	1	think	thi	do you 	do you thi	2	this | think | 𒆉	do you thi 
+WeBoard 136	prefix-context	11	1	precious	prec	When their 	When their prec	2	precise | precious | 𒆬	When their prec 
+WeBoard 136	prefix-context	12	1	Combo	com	For the 	For the com	0	com | come | 𒈌	For the com 
+WeBoard 136	prefix-context	13	1	years	yea	past five 	past five yea	2	yeah | years | year	past five yea 
+WeBoard 136	prefix-context	14	1	listed	lis	if you 	if you lis	0	list | listen | is	if you lis 
+WeBoard 136	prefix-context	15	1	girls	gir	clean and 	clean and gir	2	girl | girls | 𒊩	clean and gir 
+WeBoard 136	prefix-context	16	1	effort	eff	for this 	for this eff	2	effect | effort | effects	for this eff 
+WeBoard 136	prefix-context	17	1	certain	cert	fit into 	fit into cert	1	certain | certainly | cert	fit into cert 
+WeBoard 136	prefix-context	18	1	gross	gro	is either 	is either gro	0	group | grow | 𒆠	is either gro 
+WeBoard 136	prefix-context	19	1	wrote	wro	Wesley boys 	Wesley boys wro	2	wrong | wrote | 非	Wesley boys wro 
+WeBoard 136	prefix-context	20	1	prettty	pret	It s 	It s pret	0	pretty | pretend | pretext	It s pret 
+WeBoard 136	prefix-context	21	1	Cheerleading	cheerl	dancing and 	dancing and cheerl	0	cheerleader | cheerleaders | cheer	dancing and cheerl 
+WeBoard 136	prefix-context	22	1	meeting	meet	We will 	We will meet	2	meet | meeting | 米	We will meet 
+WeBoard 136	prefix-context	23	1	mopping	mopp	to begin 	to begin mopp	2	mop | mopping | 専	to begin mopp 
+WeBoard 136	prefix-context	24	1	Google	goo	true that 	true that goo	0	goo | good | 𒅆𒂟	true that goo 
+WeBoard 136	prefix-context	25	1	Memphis	memp	Best in 	Best in memp	1	Memphis | memory | memo	Best in memp 
+WeBoard 136	typo-prefix-context	1	1	house	ou	at my 	at my ou	0	out | our | 王	at my ou 
+WeBoard 136	typo-prefix-context	2	1	nuclear	nnucl	a couple 	a couple nnucl	1	nuclear | nucleus | nuclei	a couple nnucl 
+WeBoard 136	typo-prefix-context	3	1	scene	cse	a Western 	a Western cse	1	scene | use | scenes	a Western cse 
+WeBoard 136	typo-prefix-context	4	1	never	jev	Your father 	Your father jev	1	never | Jeff | Kevin	Your father jev 
+WeBoard 136	typo-prefix-context	5	1	sooooo	so	They are 	They are so	0	so | some | 礎	They are so 
+WeBoard 136	typo-prefix-context	6	1	midnight	middn	for a 	for a middn	1	midnight | middle | maiden	for a middn 
+WeBoard 136	typo-prefix-context	7	1	mouths	omu	of their 	of their omu	0	mouth | Mount | mouse	of their omu 
+WeBoard 136	typo-prefix-context	8	1	relationship	relafi	fairly new 	fairly new relafi	0	relative | relation | relations	fairly new relafi 
+WeBoard 136	typo-prefix-context	9	1	advice	dv	about the 	about the dv	0	DVD | DVDs | DVR	about the dv 
+WeBoard 136	typo-prefix-context	10	1	think	thhi	do you 	do you thhi	2	this | think | thing	do you thhi 
+WeBoard 136	typo-prefix-context	11	1	precious	perc	When their 	When their perc	0	percent | Percy | perch	When their perc 
+WeBoard 136	typo-prefix-context	12	1	Combo	con	For the 	For the con	0	con | control | 𒈓	For the con 
+WeBoard 136	typo-prefix-context	13	1	years	ea	past five 	past five ea	0	each | eat | 𒆠	past five ea 
+WeBoard 136	typo-prefix-context	14	1	listed	liis	if you 	if you liis	0	like | list | listen	if you liis 
+WeBoard 136	typo-prefix-context	15	1	girls	igr	clean and 	clean and igr	2	girl | girls | girlfriend	clean and igr 
+WeBoard 136	typo-prefix-context	16	1	effort	sff	for this 	for this sff	0	SF | off | effect	for this sff 
+WeBoard 136	typo-prefix-context	17	1	certain	cet	fit into 	fit into cet	0	get | cetera | gets	fit into get 
+WeBoard 136	typo-prefix-context	18	1	gross	groo	is either 	is either groo	0	groom | group | groove	is either groo 
+WeBoard 136	typo-prefix-context	19	1	wrote	rwo	Wesley boys 	Wesley boys rwo	0	two | row | wrong	Wesley boys rwo 
+WeBoard 136	typo-prefix-context	20	1	prettty	lret	It s 	It s lret	0	let | meet | pretty	It s lret 
+WeBoard 136	typo-prefix-context	21	1	Cheerleading	cherl	dancing and 	dancing and cherl	0	Cheryl | cheek | cheer	dancing and cherl 
+WeBoard 136	typo-prefix-context	22	1	meeting	meeet	We will 	We will meeet	2	meet | meeting | meets	We will meet 
+WeBoard 136	typo-prefix-context	23	1	mopping	ompp	to begin 	to begin ompp	1	mopping | mopped | MPP	to begin ompp 
+WeBoard 136	typo-prefix-context	24	1	Google	boo	true that 	true that boo	0	boo | book | 𓏛	true that boo 
+WeBoard 136	typo-prefix-context	25	1	Memphis	mep	Best in 	Best in mep	0	me | empty | kept	Best in mep 
