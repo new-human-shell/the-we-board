@@ -1,0 +1,21 @@
+name: Preserve signed agent baseline
+on:
+  push:
+    branches: [verify/android-agent-workshop-theme]
+    paths: ['.github/workflows/preserve-agent-baseline.yml']
+permissions:
+  contents: read
+jobs:
+  preserve:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify existing WeBoard APK
+        run: |
+          curl -fLsS --retry 3 https://ld0.org/yhwh/android/weboard.apk -o "$RUNNER_TEMP/previous.apk"
+          echo "006597505dac0910ed034a791af2c493d26168df4d17624cbffe58378dc15433  $RUNNER_TEMP/previous.apk" | sha256sum -c -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-130
+          path: ${{ runner.temp }}/previous.apk
+          compression-level: 0
+          if-no-files-found: error
