@@ -1,0 +1,20 @@
+{
+  "include": [
+    {
+      "label": "baseline",
+      "mode": "fast-immediate",
+      "run": "52138605003",
+      "artifact": "release-candidate-signed",
+      "apk": "current.apk",
+      "identity": "89f55f4240b74be8e7c3f28454185b31e3ca5f811e575ed9b4a9767aa7d42d02"
+    },
+    {
+      "label": "baseline",
+      "mode": "fast-settled",
+      "run": "52138605003",
+      "artifact": "release-candidate-signed",
+      "apk": "current.apk",
+      "identity": "89f55f4240b74be8e7c3f28454185b31e3ca5f811e575ed9b4a9767aa7d42d02"
+    }
+  ]
+}
