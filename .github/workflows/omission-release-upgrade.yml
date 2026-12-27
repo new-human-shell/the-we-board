@@ -69,6 +69,8 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
           "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging "$RUNNER_TEMP/new.apk" > "$RUNNER_TEMP/info.txt"
           grep -F "package: name='org.weboard.ime.preview' versionCode='$code'" "$RUNNER_TEMP/info.txt"
+          git -C archived-test apply --check "$GITHUB_WORKSPACE/qa/verify-omitted-letter.patch"
+          git -C archived-test apply "$GITHUB_WORKSPACE/qa/verify-omitted-letter.patch"
           archived-test/tests/signed-upgrade/build.sh "$RUNNER_TEMP/probe"
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules

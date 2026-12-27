@@ -1,0 +1,19 @@
+--- a/tests/signed-upgrade/UpgradeCheck.java
++++ b/tests/signed-upgrade/UpgradeCheck.java
+@@ -491,6 +491,16 @@
+         step = "read restored spelling";
+         find(APP, PROBE, n -> n.isEditable() && str(n.getText()).equals("try teh"), false);
+         report("real keys corrected teh on Space, then Backspace restored teh");
++
++        step = "type an omitted letter into the signed keyboard";
++        fillEditor("in glass ");
++        typeLetters("cabints");
++        find(IME, BOARD, n -> "cabinets".equalsIgnoreCase(str(n.getText())), false);
++        tap(find(IME, BOARD, n -> str(n.getContentDescription()).startsWith("Space."), false));
++        find(APP, PROBE, n -> n.isEditable() && str(n.getText()).equals("in glass cabinets "), false);
++        tap(find(IME, BOARD, n -> str(n.getContentDescription()).equals("Delete"), false));
++        find(APP, PROBE, n -> n.isEditable() && str(n.getText()).equals("in glass cabints"), false);
++        report("real Space corrected cabints to cabinets, and Backspace restored the exact input");
+     }
+ 
+     private void settingsHome() throws Exception {
