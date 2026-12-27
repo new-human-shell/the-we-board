@@ -222,3 +222,33 @@ let hel = english.completions([], for: "hel")
 let helChoices = Typing.suggestions(word: "hel", known: true, guesses: [], completions: hel,
     shortcuts: ["𒀭"], preferCompletions: english.prefersCompletions(for: "hel", among: hel)).items
 precondition(helChoices.starts(with: ["help", "hello", "𒀭"]) && helChoices.contains("hel"))
+
+let contextURL = URL(fileURLWithPath: CommandLine.arguments[2])
+let context = EnglishContext(table: try Data(contentsOf: contextURL))!
+precondition(context.after("thank", "you").prefix(2).map(\.word).contains("for"))
+precondition(context.after("I", "don’t").first?.word == "know")
+precondition(context.after("how", "are").first?.word == "you")
+precondition(context.after("madeupword", "forward").first?.word == "to")
+precondition(context.after("how", "are you").isEmpty)
+let about = EnglishContext(table: Data("about\twe:18 they:14".utf8))!
+precondition(about.after("", "about").count == 2)
+precondition(Typing.input(before: "I would l", after: "") == Typing.Input(word: "l", previous: "would", older: "I"))
+precondition(Typing.input(before: "Meet. See you ", after: "") == Typing.Input(word: "", previous: "you", older: "See"))
+precondition(Typing.input(before: "Meet. You ", after: "") == Typing.Input(word: "", previous: "You", older: ""))
+for boundary in ["Meet! ", "Next\n", "who@where.com ", "https://example ", "123 ", "   "] {
+    precondition(Typing.input(before: boundary, after: "") == nil, boundary)
+}
+precondition(Typing.input(before: "see you ", after: "someone") == nil)
+let predicted = context.after("I", "would")
+precondition(english.completions([], for: "li", context: predicted).prefix(2).contains("like"))
+let fuzzyKeys = english.completions([], for: "keyba")
+let fuzzyMessage = english.completions([], for: "messga")
+print("Typo-prefix samples", fuzzyKeys.prefix(2), fuzzyMessage.prefix(2))
+precondition(fuzzyKeys.prefix(2).contains("keyboard"))
+precondition(fuzzyMessage.prefix(2).contains("message") || fuzzyMessage.prefix(2).contains("messages"))
+print("Context, next-word boundaries and mixed typo-prefix completion passed.")
+for literal in ["theatre", "colour", "fuck", "shit"] {
+    precondition(english.recognizes(literal), literal)
+    let ranked = english.matches(literal, known: false, guesses: ["other"], context: predicted)
+    precondition(!ranked.automatic, literal)
+}

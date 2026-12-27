@@ -28,6 +28,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     private var stripRevision = 0
     private var offeredCorrection: String?
     private var english: EnglishTyping?
+    private var englishContext: EnglishContext?
     private let checker = UITextChecker()
     private let feedback = UIImpactFeedbackGenerator(style: .light)
     private let rows = UIStackView()
@@ -44,7 +45,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     private var symbols = false
     private var extra = false
     private var shifted = false
-    private var offered: (id: UUID, word: String)?
+    private var offered: (id: UUID, input: Typing.Input)?
     private var undo: (id: UUID, text: String, original: String)?
     private var lastSpace: TimeInterval?
     private var pending: DispatchWorkItem?
@@ -67,12 +68,14 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         // Parse the same vocabulary shipped by the Android keyboard once, off the typing path.
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let lexicon = EnglishTyping.loadBundled()
+            let context = EnglishContext.loadBundled()
             let words = Bundle.main.url(forResource: "dictionary", withExtension: "txt")
                 .flatMap { try? String(contentsOf: $0, encoding: .utf8) }.map(Typing.bundledShortcuts) ?? [:]
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.bundled = words
                 self.english = lexicon
+                self.englishContext = context
                 if self.viewIfLoaded?.window != nil { self.updateStrip() }
             }
         }
@@ -161,9 +164,14 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         }
     }
 
-    private var word: String? {
+    private var typingInput: Typing.Input? {
         guard prose, let before = textDocumentProxy.documentContextBeforeInput else { return nil }
-        return Typing.word(before: before, after: textDocumentProxy.documentContextAfterInput ?? "")
+        return Typing.input(before: before, after: textDocumentProxy.documentContextAfterInput ?? "")
+    }
+
+    private var word: String? {
+        guard let word = typingInput?.word, !word.isEmpty else { return nil }
+        return word
     }
 
     private func buildRows() {
@@ -418,12 +426,16 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
 
     private func correction(_ word: String) -> String? {
         if word == "i" { return "I" }
-        if offered?.word == word && offered?.id == textDocumentProxy.documentIdentifier { return offeredCorrection }
+        let input = typingInput
+        if let offered, offered.input == input && offered.id == textDocumentProxy.documentIdentifier {
+            return offeredCorrection
+        }
         // Space can arrive before the coalesced strip, or while suggestions are hidden.
         let checked = spelling(checkerInput(word))
         guard let english else { return Typing.replacement(for: word, guesses: checked.guesses) }
         return dictionaryQueue.sync {
-            let match = english.matches(word, known: checked.known, guesses: checked.guesses)
+            let predicted = input.flatMap { englishContext?.after($0.older, $0.previous) } ?? []
+            let match = english.matches(word, known: checked.known, guesses: checked.guesses, context: predicted)
             return match.automatic ? Typing.replacement(for: word, guesses: match.guesses) : nil
         }
     }
@@ -445,27 +457,38 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
 
     private func updateStrip() {
         clearStrip()
-        guard !candidates.isEmpty, let word else { return }
-        let input = checkerInput(word)
-        let completions = checker.completions(forPartialWordRange: input.range, in: input.text, language: "en_US") ?? []
+        guard settings[.suggestions], !candidates.isEmpty, let current = typingInput else { return }
+        let word = current.word
+        let id = textDocumentProxy.documentIdentifier, revision = stripRevision
+        let lexicon = english, model = englishContext
+        let input = word.isEmpty ? nil : checkerInput(word)
+        let checked = input.map(spelling) ?? (known: false, guesses: [])
+        let completions = input.flatMap {
+            checker.completions(forPartialWordRange: $0.range, in: $0.text, language: "en_US")
+        } ?? []
         let key = word.lowercased()
         let matches = (personal[key] ?? []) + (shortcuts[key] ?? []) + (bundled[key] ?? [])
-        let checked = spelling(input)
-        let id = textDocumentProxy.documentIdentifier, revision = stripRevision
-        let lexicon = english
         dictionaryQueue.async { [weak self] in
-            let match = lexicon?.matches(word, known: checked.known, guesses: checked.guesses)
-                ?? EnglishTyping.Matches(guesses: checked.guesses, leading: 0, automatic: true)
-            let completed = lexicon?.completions(completions, for: word) ?? completions
-            let preferCompletions = lexicon?.prefersCompletions(for: word, among: completed) == true
-            let ranked = Typing.suggestions(word: word, known: checked.known || lexicon?.recognizes(word) == true,
-                guesses: match.guesses, completions: completed,
-                shortcuts: matches, leadingGuesses: match.leading, allowAutomatic: match.automatic, preferCompletions: preferCompletions)
-            let correction = match.automatic ? Typing.replacement(for: word, guesses: match.guesses) : nil
-            DispatchQueue.main.async { [weak self] in
+            let predicted = model?.after(current.older, current.previous) ?? []
+            let ranked: Typing.Suggestions
+            var correction: String?
+            if word.isEmpty {
+                let next = predicted.map(\.word)
+                ranked = Typing.Suggestions(items: next, standard: Set(next))
+            } else {
+                let match = lexicon?.matches(word, known: checked.known, guesses: checked.guesses, context: predicted)
+                    ?? EnglishTyping.Matches(guesses: checked.guesses, leading: 0, automatic: true)
+                let completed = lexicon?.completions(completions, for: word, context: predicted) ?? completions
+                let prefer = lexicon?.prefersCompletions(for: word, among: completed) == true
+                ranked = Typing.suggestions(word: word, known: checked.known || lexicon?.recognizes(word) == true,
+                    guesses: match.guesses, completions: completed, shortcuts: matches, leadingGuesses: match.leading,
+                    allowAutomatic: match.automatic, preferCompletions: prefer)
+                if match.automatic { correction = Typing.replacement(for: word, guesses: match.guesses) }
+            }
+            DispatchQueue.main.async { [weak self, correction] in
                 guard let self, self.stripRevision == revision, self.textDocumentProxy.documentIdentifier == id,
-                      self.word == word else { return }
-                self.offered = (id, word)
+                      self.typingInput == current else { return }
+                self.offered = (id, current)
                 self.offeredCorrection = correction
                 self.suggestions = ranked
                 self.showCandidates()
@@ -492,7 +515,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     }
 
     @objc private func toggleCandidates() {
-        guard let offered, offered.id == textDocumentProxy.documentIdentifier, word == offered.word else {
+        guard let offered, offered.id == textDocumentProxy.documentIdentifier, typingInput == offered.input else {
             clearStrip()
             return
         }
@@ -530,20 +553,20 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
 
     private func accept(_ title: String) {
         let proxy = textDocumentProxy
-        guard let offered, offered.id == proxy.documentIdentifier, word == offered.word,
-            let before = proxy.documentContextBeforeInput, before.hasSuffix(offered.word)
+        guard let offered, offered.id == proxy.documentIdentifier, typingInput == offered.input,
+            let before = proxy.documentContextBeforeInput, before.hasSuffix(offered.input.word)
         else { return }
         undo = nil
         lastSpace = nil
         insertedSpace = nil
         if suggestions.shouldAddSpace(afterAccepting: title, following: proxy.documentContextAfterInput) {
             let output = title + " "
-            let suffix = String((before.dropLast(offered.word.count) + output).suffix(48))
-            replace(offered.word, with: output)
+            let suffix = String((before.dropLast(offered.input.word.count) + output).suffix(48))
+            replace(offered.input.word, with: output)
             insertedSpace = Typing.InsertedSpace(document: offered.id, suffix: suffix)
             keepLiteral = nil
         } else {
-            replace(offered.word, with: title)
+            replace(offered.input.word, with: title)
             keepLiteral = (offered.id, title)
         }
         refresh()

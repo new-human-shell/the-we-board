@@ -63,7 +63,7 @@ source files by SHA-256. © 1991–2025 Unicode, Inc.
 
 ## English context predictions
 
-The Android asset `typing/english-context.tsv` contains conditional frequency
+The shared asset `typing/english-context.tsv` contains conditional frequency
 estimates for words following one or two preceding words. It uses telephone
 conversations and magazine articles from the Open American National Corpus
 (ANC Second Release). The ANC project permits research and commercial use and

@@ -105,17 +105,26 @@ final class EnglishTyping {
         return first
     }
 
-    func completions(_ native: [String], for word: String) -> [String] {
+    func completions(_ native: [String], for word: String,
+                     context: [EnglishContext.Prediction] = []) -> [String] {
         let key = word.lowercased()
         var scored = [String: Int]()
         for (i, item) in native.enumerated() {
             scored[item] = max(weight(item), 83) - 6 * item.count + max(0, 12-i)
         }
+        let bonuses = Dictionary(uniqueKeysWithValues: context.map { ($0.word.lowercased(), $0.strength) })
+        for candidate in context {
+            let w = candidate.word.lowercased()
+            if w != key && w.hasPrefix(key) {
+                scored[candidate.word] = max(scored[candidate.word] ?? Int.min,
+                    max(weight(w), 88) - 6 * w.count + candidate.strength)
+            }
+        }
         var local = [(text: String, score: Int)]()
         var i = prefixIndex(key)
         while i < entries.count && entries[i].text.hasPrefix(key) {
             let entry = entries[i]
-            let score = entry.weight - 6 * entry.letters.count
+            let score = entry.weight - 6 * entry.letters.count + (bonuses[entry.text] ?? 0)
             if entry.text != key, local.count < 12 || score > local[11].score {
                 let slot = local.firstIndex { $0.score < score } ?? local.endIndex
                 local.insert((entry.text, score), at: slot)
@@ -124,10 +133,59 @@ final class EnglishTyping {
             i += 1
         }
         for (text, score) in local { scored[text] = max(score, scored[text] ?? Int.min) }
+        if local.isEmpty && scored.isEmpty && !recognizes(key) {
+            for (text, score) in fuzzyCompletions(key) { scored[text] = score }
+        }
         return scored.keys.sorted {
             let a = scored[$0]!, b = scored[$1]!
             return a != b ? a > b : $0 < $1
         }.prefix(12).map { $0 }
+    }
+
+    /// Recover a single mistap inside an unfinished prefix. These are tap-only options.
+    private func fuzzyCompletions(_ key: String) -> [String: Int] {
+        let typed = Array(key.utf8)
+        guard (4...12).contains(typed.count), typed.allSatisfy({ (97...122).contains($0) }) else { return [:] }
+        var prefixes = [String: Int]()
+        func offer(_ letters: [UInt8], cost: Int) {
+            let variant = String(decoding: letters, as: UTF8.self)
+            prefixes[variant] = min(cost, prefixes[variant] ?? Int.max)
+        }
+        for i in typed.indices {
+            if i > 0 && typed[i] != typed[i-1] {
+                var letters = typed
+                letters.swapAt(i-1, i)
+                offer(letters, cost: 13)
+            }
+            var shorter = typed
+            shorter.remove(at: i)
+            offer(shorter, cost: i > 0 && typed[i] == typed[i-1] ? 12 : 25)
+            for letter in UInt8(97)...UInt8(122) {
+                if letter != typed[i] && near[Int(letter)-97][Int(typed[i])-97] {
+                    var letters = typed
+                    letters[i] = letter
+                    offer(letters, cost: 20)
+                }
+                // Appending an extra untyped letter would just repeat normal prefix search.
+                var longer = typed
+                longer.insert(letter, at: i)
+                offer(longer, cost: 24)
+            }
+        }
+        var found = [String: Int]()
+        for (prefix, cost) in prefixes {
+            var i = prefixIndex(prefix)
+            let end = min(entries.count, i + 64)
+            while i < end && entries[i].text.hasPrefix(prefix) {
+                let entry = entries[i]
+                if entry.letters.count >= max(prefix.utf8.count + 1, typed.count + 2) {
+                    let score = entry.weight - cost - 6 * (entry.letters.count - typed.count)
+                    if score >= 64 { found[entry.text] = max(score, found[entry.text] ?? Int.min) }
+                }
+                i += 1
+            }
+        }
+        return found
     }
 
     func prefersCompletions(for word: String, among choices: [String]) -> Bool {
@@ -135,7 +193,8 @@ final class EnglishTyping {
         return weight(first) - 6 * (first.count - word.count) >= 110
     }
 
-    func matches(_ word: String, known: Bool, guesses: [String]) -> Matches {
+    func matches(_ word: String, known: Bool, guesses: [String],
+                 context: [EnglishContext.Prediction] = []) -> Matches {
         let key = word.lowercased()
         let typed = Array(key.utf8)
         guard !known, !recognizes(key), (3...22).contains(typed.count),
@@ -151,7 +210,8 @@ final class EnglishTyping {
         var nativeBonus = [String: Int]()
         for (i, guess) in native.enumerated() { nativeBonus[guess.lowercased()] = max(0, 16 - 3*i) }
         let mask = Self.mask(typed)
-        var choices = [(text: String, score: Int, edits: Int, penalty: Int)]()
+        let bonuses = Dictionary(uniqueKeysWithValues: context.map { ($0.word.lowercased(), $0.strength / 2) })
+        var choices = [(text: String, score: Int, base: Int, edits: Int, penalty: Int)]()
         var buffer = Array(repeating: 0, count: 3*28)
         for id in ids {
             let entry = entries[id]
@@ -161,7 +221,7 @@ final class EnglishTyping {
             let edits = cost / 512, penalty = cost % 512
             guard edits > 0, edits <= limit else { continue }
             let score = entry.weight - penalty + (nativeBonus[entry.text] ?? 0)
-            choices.append((entry.text,score,edits,penalty))
+            choices.append((entry.text,score + (bonuses[entry.text] ?? 0),score,edits,penalty))
         }
         // Keep native contraction guesses and names outside the compact frequency list.
         if let first = guesses.first, indices[first.lowercased()] == nil,
@@ -170,13 +230,15 @@ final class EnglishTyping {
         }
         choices.sort { a,b in a.score != b.score ? a.score > b.score : a.text < b.text }
         guard let best = choices.first else { return Matches(guesses: guesses, leading: 0, automatic: false) }
-        let lead = choices.count == 1 ? Int.max : best.score - choices[1].score
+        // Context may promote a suggestion. Automatic replacement still needs its original margin.
+        let runnerUp = choices.dropFirst().map(\.base).max()
+        let lead = runnerUp.map { best.base - $0 } ?? Int.max
         let appleAgrees = best.text == guesses.first?.lowercased()
         let prefix = prefixIndex(key)
         let completing = prefix < entries.count && entries[prefix].text.hasPrefix(key)
         let plausible = appleAgrees || (!completing && word.first?.isUppercase != true &&
             (best.penalty <= 24 || best.edits > 1))
-        let safe = plausible && (best.edits == 1 ? (best.score >= 53 && lead >= 18) :
+        let safe = plausible && (best.edits == 1 ? (best.base >= 53 && lead >= 18) :
             (best.edits == 2 && typed.count >= 7 && best.penalty <= 128 && lead >= 28 &&
              (appleAgrees || !choices.contains(where: { $0.edits == 1 })) &&
              best.text.first == key.first && best.text.last == key.last))

@@ -18,6 +18,31 @@ enum Typing {
         return word
     }
 
+    struct Input: Equatable {
+        let word: String
+        let previous: String
+        let older: String
+    }
+
+    /// Inspect at most two words in this clause, with no state shared between editors.
+    static func input(before: String, after: String) -> Input? {
+        let query = word(before: before, after: after) ?? ""
+        if query.isEmpty {
+            guard before.last == " ", after.isEmpty || after.first?.isWhitespace == true else { return nil }
+        }
+        var head = before.dropLast(query.count).suffix(100)
+        func popWord() -> String {
+            guard head.last == " " else { return "" }
+            while head.last == " " { head = head.dropLast() }
+            guard let token = word(before: String(head), after: "") else { return "" }
+            head = head.dropLast(token.count)
+            return token
+        }
+        let previous = popWord()
+        if query.isEmpty && previous.isEmpty { return nil }
+        return Input(word: query, previous: previous, older: previous.isEmpty ? "" : popWord())
+    }
+
     static func startsSentence(_ before: String) -> Bool {
         guard let last = before.last else { return true }
         guard last.isWhitespace else { return false }

@@ -2,9 +2,9 @@ name: We Board for iOS
 on:
   workflow_dispatch:
   push:
-    paths: ['ios/**', '.github/workflows/ios.yml']
+    paths: ['ios/**', 'app/src/main/assets/typing/en-US.tsv.gzip', 'app/src/main/assets/typing/english-context.tsv', '.github/workflows/ios.yml']
   pull_request:
-    paths: ['ios/**', '.github/workflows/ios.yml']
+    paths: ['ios/**', 'app/src/main/assets/typing/en-US.tsv.gzip', 'app/src/main/assets/typing/english-context.tsv', '.github/workflows/ios.yml']
 permissions:
   contents: read
 jobs:
@@ -26,7 +26,9 @@ jobs:
           xcodebuild -project WeBoard.xcodeproj -scheme WeBoard -configuration Debug \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData \
             CODE_SIGNING_ALLOWED=NO build
-          test -d DerivedData/Build/Products/Debug-iphonesimulator/WeBoard.app/PlugIns/WeBoardKeyboard.appex
+          extension="DerivedData/Build/Products/Debug-iphonesimulator/WeBoard.app/PlugIns/WeBoardKeyboard.appex"
+          cmp "$extension/english-context.tsv" ../app/src/main/assets/typing/english-context.tsv
+          cmp "$extension/en-US.tsv.gzip" ../app/src/main/assets/typing/en-US.tsv.gzip
 
       - name: Package device build for signing
         run: |
@@ -39,6 +41,14 @@ jobs:
           ditto -c -k --keepParent Payload ../we-board-unsigned.ipa
       - name: Prepare and verify personal signing package
         run: python3 package-personal.py we-board-unsigned.ipa we-board-personal.ipa
+      - name: Verify the keyboard resources in both iPhone packages
+        run: |
+          set -eu
+          for ipa in we-board-unsigned.ipa we-board-personal.ipa; do
+            extension="Payload/WeBoard.app/PlugIns/WeBoardKeyboard.appex"
+            unzip -p "$ipa" "$extension/english-context.tsv" | cmp - ../app/src/main/assets/typing/english-context.tsv
+            unzip -p "$ipa" "$extension/en-US.tsv.gzip" | cmp - ../app/src/main/assets/typing/en-US.tsv.gzip
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: we-board-ios-device
@@ -66,3 +76,7 @@ jobs:
             gh release create ios-build -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title 'iOS device build' --notes 'iPhone device builds for personal or ad hoc signing.'
           fi
           gh release upload ios-build -R "$GITHUB_REPOSITORY" we-board-unsigned.ipa we-board-personal.ipa --clobber
+          for package in we-board-unsigned.ipa we-board-personal.ipa; do
+            gh release download ios-build -R "$GITHUB_REPOSITORY" -p "$package" -D "$RUNNER_TEMP/weboard-release"
+            cmp "$package" "$RUNNER_TEMP/weboard-release/$package"
+          done
