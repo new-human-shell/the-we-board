@@ -9,7 +9,7 @@ import java.util.ArrayDeque;
 
 /** Write ordinary text. Only the keyboard knows which keystrokes are still editable. */
 final class PlainTextEditor {
-    private int cursor = -1;
+    private int cursor = -1, reported = -1;
     private final ArrayDeque<Integer> pending = new ArrayDeque<>();
 
     void start(EditorInfo info) {
@@ -18,19 +18,26 @@ final class PlainTextEditor {
 
     void resetCursor(int position) {
         pending.clear();
-        cursor = position;
+        cursor = reported = position;
     }
 
     // Selection callbacks can lag several key presses or combine them into one.
     // There is no editor composing range whose end we can use as the cursor.
     boolean moved(int oldStart, int start, int end) {
         if (start == end) {
+            // After a quick delete and retype the same position can occur twice.
+            // Consume only the first matching report, even at the predicted end.
+            if (oldStart == reported || oldStart < 0) {
+                while (!pending.isEmpty()) {
+                    if (pending.removeFirst() == start) {
+                        reported = start;
+                        return false;
+                    }
+                }
+            }
             if (start == cursor || cursor < 0 && start >= oldStart) {
                 resetCursor(start);
                 return false;
-            }
-            while (oldStart != cursor && !pending.isEmpty()) {
-                if (pending.removeFirst() == start) return false;
             }
         }
         resetCursor(Math.min(start, end));

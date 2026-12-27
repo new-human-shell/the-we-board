@@ -160,6 +160,23 @@ public class CompositionTest {
         assertPlain();
     }
 
+    @Test public void delayedBackspaceAndRetypeKeepTheCorrectReading() throws Exception {
+        ime.info.initialSelStart = ime.info.initialSelEnd = 0;
+        ime.onStartInput(ime.info, false);
+        type("te");
+        ime.onBackspace();
+        type("e");
+        ime.onUpdateSelection(0, 0, 1, 1, -1, -1);
+        ime.onUpdateSelection(1, 1, 2, 2, -1, -1);
+        ime.onUpdateSelection(2, 2, 1, 1, -1, -1);
+        ime.onUpdateSelection(1, 1, 2, 2, -1, -1);
+        type("h");
+        assertEquals("the", candidates().get(0).output);
+        ime.onSpace();
+        assertEquals("the ", text());
+        assertPlain();
+    }
+
     @Test public void hostEditsAndSelectionsInvalidateReplacementsEvenBeforeCallbacks() throws Exception {
         type("teh");
         Candidate suggestion = candidates().get(0);
