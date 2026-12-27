@@ -31,7 +31,7 @@ jobs:
           echo "006597505dac0910ed034a791af2c493d26168df4d17624cbffe58378dc15433  $RUNNER_TEMP/baseline/previous.apk" | sha256sum -c -
           curl -fLsS --retry 3 https://ld0.org/yhwh/android/weboard.apk -o "$RUNNER_TEMP/new.apk"
           echo "d3544c1d5e26ea8942de253ff387427f5fe1a555da77b3c787852046f7f0e7e7  $RUNNER_TEMP/new.apk" | sha256sum -c -
-          if ! command -v ffmpeg >/dev/null; then sudo apt-get update -qq && sudo apt-get install -qy ffmpeg; fi
+          if ! command -v ffmpeg >/dev/null || ! command -v tesseract >/dev/null; then sudo apt-get update -qq && sudo apt-get install -qy ffmpeg tesseract-ocr; fi
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
           tests/agent-theme/build.sh "$RUNNER_TEMP/probe"
       - name: Enable hardware acceleration

@@ -88,37 +88,6 @@ public final class WorkshopThemeCheck extends Instrumentation {
         find(n -> "Connect ChatGPT".equalsIgnoreCase(value(n)), false);
         SystemClock.sleep(1400);
         screenshot("workshop");
-        step = "expand signed-out account disclosure";
-        webClick("Connect ChatGPT");
-        step = "verify expanded browser sign-in controls";
-        find(n -> "Continue with ChatGPT".equalsIgnoreCase(value(n)), false);
-        screenshot("account");
-        step = "dismiss workshop into My tools";
-        webClick("Done");
-        find(n -> "My tools".equalsIgnoreCase(value(n)), false);
-        AccessibilityNodeInfo open = find(n -> "Connect agent".equalsIgnoreCase(value(n)), true);
-        screenshot("my-tools");
-        step = "reopen workshop from My tools";
-        webClick("Connect agent");
-        find(n -> "Agent workshop".equalsIgnoreCase(value(n)), false);
-        SystemClock.sleep(750);
-        screenshot("reopened");
-    }
-
-    private void webClick(String label) {
-        AccessibilityNodeInfo leaf = find(n -> label.equalsIgnoreCase(value(n)), false);
-        for (AccessibilityNodeInfo node = leaf; node != null; node = node.getParent()) {
-            if (node.isClickable()) {
-                node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId());
-                SystemClock.sleep(200);
-                if (node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                    SystemClock.sleep(350);
-                    return;
-                }
-                break;
-            }
-        }
-        tap(leaf);
     }
 
     private String value(AccessibilityNodeInfo n) {

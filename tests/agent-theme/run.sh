@@ -35,10 +35,11 @@ for visual in dark light; do
     adb shell -n cmd uimode night "$system"
     adb shell -n cmd uimode night | tee "$out/$visual-os.log"
     phase setup "$visual" || n=1
-    adb shell -n screenrecord --size 540x960 --bit-rate 6000000 --time-limit 90 "/sdcard/ws-$visual.mp4" &
+    adb shell -n screenrecord --size 540x960 --bit-rate 6000000 --time-limit 150 "/sdcard/ws-$visual.mp4" &
     recording=$!
     sleep 0.75
     phase flow "$visual" || n=1
+    python3 tests/agent-theme/visual-flow.py "$visual" "$out" || n=1
     adb shell -n pkill -INT -x screenrecord || true
     wait "$recording" || true
     adb pull "/sdcard/ws-$visual.mp4" "$out/$visual-entry.mp4" || n=1
