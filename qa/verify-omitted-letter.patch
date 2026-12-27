@@ -1,16 +1,33 @@
 --- a/tests/signed-upgrade/UpgradeCheck.java
 +++ b/tests/signed-upgrade/UpgradeCheck.java
-@@ -491,6 +491,16 @@
+@@ -491,6 +491,33 @@
          step = "read restored spelling";
          find(APP, PROBE, n -> n.isEditable() && str(n.getText()).equals("try teh"), false);
          report("real keys corrected teh on Space, then Backspace restored teh");
 +
-+        step = "type an omitted letter into the signed keyboard";
-+        fillEditor("in glass ");
-+        typeLetters("cabints");
-+        find(IME, BOARD, n -> "cabinets".equalsIgnoreCase(str(n.getText())), false);
++        // Start a new editor connection after the previous undo so its retained reading
++        // cannot race a programmatic replacement of the text underneath it.
++        shell("am start -W -f 0x10008000 -n " + PROBE + "/.Editor");
++        tap(find(APP, PROBE, n -> n.isEditable(), false));
++        final String before = "in glass ";
++        fillEditor(before);
++        find(APP, PROBE, n -> n.isEditable() && before.equals(str(n.getText())), false);
++        final String keys = "cabints";
++        for (int i = 0; i < keys.length(); i++) {
++            String label = keys.substring(i, i + 1) + ", hold for";
++            step = "tap physical " + keys.charAt(i) + " key";
++            tap(find(IME, BOARD, n -> str(n.getContentDescription()).toLowerCase(java.util.Locale.ROOT).startsWith(label), false));
++            String expected = before + keys.substring(0, i + 1);
++            step = "acknowledge " + expected;
++            find(APP, PROBE, n -> n.isEditable() && expected.equals(str(n.getText())), false);
++        }
++        report("host editor confirmed complete physical input: in glass cabints");
++        SystemClock.sleep(300);
++        step = "tap physical Space after verified missing-letter input";
 +        tap(find(IME, BOARD, n -> str(n.getContentDescription()).startsWith("Space."), false));
++        step = "read signed keyboard correction after delivered Space";
 +        find(APP, PROBE, n -> n.isEditable() && str(n.getText()).equals("in glass cabinets "), false);
++        step = "undo signed keyboard missing-letter correction";
 +        tap(find(IME, BOARD, n -> str(n.getContentDescription()).equals("Delete"), false));
 +        find(APP, PROBE, n -> n.isEditable() && str(n.getText()).equals("in glass cabints"), false);
 +        report("real Space corrected cabints to cabinets, and Backspace restored the exact input");
