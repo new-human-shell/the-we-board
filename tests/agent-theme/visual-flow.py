@@ -48,14 +48,38 @@ def wait_screen(label,*required):
 def tap(tokens,label):
     coordinates=bounds(tokens,label)
     if not coordinates: raise AssertionError(f"no visible touch target {label}")
+    touch(coordinates)
+
+def touch(coordinates):
     subprocess.run(["adb","shell","input","tap",*(str(i) for i in coordinates)],check=True)
     time.sleep(.45)
+
+def connect_button(path,theme):
+    # OCR sometimes drops dark type over the broad blue button. My tools
+    # has one full-width accent-filled action below its descriptive card.
+    width,height=180,320
+    rgb=subprocess.check_output(["ffmpeg","-nostdin","-v","error","-threads","1","-i",str(path),
+        "-vf",f"scale={width}:{height}","-threads","1","-frames:v","1","-f","rawvideo","-pix_fmt","rgb24","-"])
+    accent=(147,184,255) if theme=="dark" else (48,92,167)
+    rows=[]
+    for y in range(height//8, 3*height//4):
+        row=rgb[y*width*3:(y+1)*width*3]
+        count=sum(all(abs(row[x*3+k]-accent[k])<12 for k in range(3)) for x in range(width))
+        if count>width*.6: rows.append(y)
+    if len(rows)<5 or rows[-1]-rows[0]+1!=len(rows):
+        raise AssertionError("My tools has no unique full-width Connect agent button")
+    header=path.read_bytes()[:24]
+    screen_width=int.from_bytes(header[16:20],"big")
+    screen_height=int.from_bytes(header[20:24],"big")
+    return (screen_width//2, round((rows[0]+rows[-1]+1)/2*screen_height/height))
 
 workshop=wait_screen("workshop-visual","agent workshop","done","connect chatgpt")
 if not bounds(workshop,"continue with chatgpt"): tap(workshop,"connect chatgpt")
 account=wait_screen("account","agent workshop","continue with chatgpt","manage usage","done")
 tap(account,"done")
-home=wait_screen("my-tools","my tools","installed tools","connect agent")
-tap(home,"connect agent")
+wait_screen("my-tools","my tools","installed tools")
+target=connect_button(current,mode)
+print(mode,"touching Connect agent button at",target,flush=True)
+touch(target)
 wait_screen("reopened","agent workshop","connect chatgpt","done")
 current.unlink(missing_ok=True)
