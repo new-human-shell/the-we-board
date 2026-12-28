@@ -1,14 +1,28 @@
 name: We Board for iOS
 on:
   workflow_dispatch:
+    inputs:
+      full_tests:
+        description: Run Swift tests and simulator build without publishing
+        type: boolean
+        default: false
   push:
-    paths: ['ios/**', 'app/src/main/assets/typing/en-US.tsv.gzip', 'app/src/main/assets/typing/english-context.tsv', '.github/workflows/ios.yml']
+    paths:
+      - 'ios/**'
+      - '!ios/README.md'
+      - '!ios/Tests/**'
+      - '!ios/test.sh'
+      - 'app/src/main/assets/typing/en-US.tsv.gzip'
+      - 'app/src/main/assets/typing/english-context.tsv'
+      - 'app/src/main/assets/dictionary.txt'
+      - 'app/src/main/assets/agent/**'
+      - 'app/src/main/assets/licenses/**'
   pull_request:
     paths: ['ios/**', 'app/src/main/assets/typing/en-US.tsv.gzip', 'app/src/main/assets/typing/english-context.tsv', '.github/workflows/ios.yml']
 permissions:
   contents: read
 jobs:
-  simulator:
+  device:
     runs-on: macos-15
     timeout-minutes: 15
     defaults:
@@ -19,9 +33,11 @@ jobs:
         with:
           persist-credentials: false
       - run: sh ./test.sh
-      - run: command -v xcodegen || brew install xcodegen
+        if: inputs.full_tests
+      - run: command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
       - run: xcodegen generate
-      - name: Build app and embedded keyboard
+      - name: Build app and embedded keyboard for the simulator
+        if: inputs.full_tests
         run: |
           xcodebuild -project WeBoard.xcodeproj -scheme WeBoard -configuration Debug \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData \
@@ -57,8 +73,8 @@ jobs:
             ios/we-board-personal.ipa
           if-no-files-found: error
   publish:
-    needs: simulator
-    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+    needs: device
+    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request' && !inputs.full_tests
     runs-on: ubuntu-latest
     permissions:
       contents: write

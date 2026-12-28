@@ -24,7 +24,7 @@ xcodebuild -project WeBoard.xcodeproj -scheme WeBoard -configuration Debug \
   -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
 ```
 
-The portable tests use Swift and Foundation. They also run on Linux. The macOS workflow builds the app and checks the embedded keyboard.
+The portable tests use Swift and Foundation. They also run on Linux. Normal builds check the embedded resources in both device packages. Run **We Board for iOS** from Actions with `full_tests` selected for the Swift tests and simulator build. That run leaves the published packages untouched.
 
 ### Install on a real iPhone from Linux
 

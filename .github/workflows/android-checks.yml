@@ -1,0 +1,70 @@
+name: Focused Android checks
+
+# Keep targeted diagnostics independent of the Android preview artifact.
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Checks to run without publishing
+        type: choice
+        options: [keyboard, agent, dictation]
+        default: keyboard
+
+permissions:
+  contents: read
+
+jobs:
+  focused:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.head_commit.message, '[agent-test]') ||
+      contains(github.event.head_commit.message, '[dictation-test]') ||
+      contains(github.event.head_commit.message, '[keyboard-test]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Install Android SDK components
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+      - name: Verify native agent overrides, private fields and reversal
+        if: inputs.suite == 'agent' || contains(github.event.head_commit.message, '[agent-test]')
+        run: |
+          ./gradlew :app:testDebugUnitTest \
+            --tests 'app.optagent.CreditLimitTest' \
+            --tests 'org.weboard.ime.KeyboardRenderingTest.agentKeysAreLocalAndReversible' \
+            --tests 'org.weboard.ime.KeyboardRenderingTest.agentModelReplyPersists' \
+            --tests 'org.weboard.ime.KeyboardRenderingTest.agentShortcutsAndSettings'
+      - name: Verify preservation of speech samples across long pauses
+        if: inputs.suite == 'dictation' || contains(github.event.head_commit.message, '[dictation-test]')
+        run: |
+          c++ -std=c++17 tests/dictation-pcm.cpp -o "$RUNNER_TEMP/dictation-pcm"
+          "$RUNNER_TEMP/dictation-pcm"
+      - name: Verify microphone completion and draft recovery
+        if: inputs.suite == 'dictation' || contains(github.event.head_commit.message, '[dictation-test]')
+        run: >
+          ./gradlew :app:testDebugUnitTest
+          --tests org.weboard.ime.DictationSessionTest
+          --tests org.weboard.ime.DictationRecordingTest
+          --tests org.weboard.ime.KeyHapticsTest
+          --tests org.weboard.ime.CompositionTest.hapticIntensityChangesKeyPulsesAndHonorsOffSettings
+          --tests org.weboard.ime.data.TypingQualityTest
+      - name: Verify keyboard feedback and clipboard interactions
+        if: inputs.suite == 'keyboard' || contains(github.event.head_commit.message, '[keyboard-test]')
+        run: |
+          ./gradlew :app:testDebugUnitTest \
+            --tests org.weboard.ime.KeyHapticsTest --tests org.weboard.ime.CoreIntegrationTest \
+            --tests org.weboard.ime.FloatingKeyboardTest --tests org.weboard.ime.MediaPickerTest \
+            --tests org.weboard.ime.KeyboardRenderingTest.recentClipOffersFullTextAndExactPartsOnlyWhileEligible \
+            --tests 'org.weboard.ime.*Clip*Test' --tests 'org.weboard.ime.*Screenshot*Test' \
+            --tests org.weboard.ime.data.EmojiSuggestionsTest --tests org.weboard.ime.data.EnglishContextTest --tests org.weboard.ime.data.TypingQualityTest \
+            --tests org.weboard.ime.CompositionTest

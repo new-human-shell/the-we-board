@@ -16,11 +16,17 @@ Use **Export current settings** and **Import a file** to move supported options
 between We Board installations, including the [first iOS keyboard](ios/README.md).
 Export your keyword dictionary separately.
 
-Push to `master` to test and build We Board. The site publisher signs successful
+Android app changes on `master` build We Board. The site publisher signs successful
 Android builds and refreshes the existing download. It updates the installation
 previously labeled **We Board Preview** in place, keeping its local data. The
 original 1.5 installation remains separate. For a local unsigned preview build,
 run `./gradlew -PpreviewCode=103 :app:assembleRelease`.
+
+In Actions, run **Android preview** with `full_tests` for dictionary, keyboard,
+settings and lint tests. **Focused Android checks** runs the keyboard, dictation
+or agent checks separately. The `[keyboard-test]`, `[dictation-test]` and
+`[agent-test]` commit markers start those checks alongside the build.
+Manual runs leave the published APK untouched.
 
 ## Typing
 
