@@ -10,6 +10,20 @@ def run(*args):
     return subprocess.run(args, check=True, stdout=subprocess.PIPE).stdout
 
 
+def check_targets(host, keyboard):
+    # These two targets ship together in both the personal and family IPA.
+    for key in ("CFBundleVersion", "CFBundleShortVersionString", "MinimumOSVersion", "UIDeviceFamily"):
+        if not host.get(key) or keyboard.get(key) != host[key]:
+            raise ValueError(f"App and keyboard disagree on {key}")
+    group = host["WeBoardGroup"]
+    if (group != "group." + host["CFBundleIdentifier"]
+            or keyboard["WeBoardGroup"] != group
+            or keyboard["CFBundleIdentifier"] != host["CFBundleIdentifier"] + ".keyboard"
+            or keyboard["NSExtension"]["NSExtensionPointIdentifier"] != "com.apple.keyboard-service"):
+        raise ValueError("App and keyboard must have matching identifiers and a shared App Group")
+    return group
+
+
 def package(source, output):
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
@@ -19,12 +33,7 @@ def package(source, output):
         keyboard = app / "PlugIns/WeBoardKeyboard.appex"
         host_info = plistlib.loads((app / "Info.plist").read_bytes())
         extension_info = plistlib.loads((keyboard / "Info.plist").read_bytes())
-        group = host_info["WeBoardGroup"]
-        if (group != "group." + host_info["CFBundleIdentifier"]
-                or extension_info["WeBoardGroup"] != group
-                or extension_info["CFBundleIdentifier"] != host_info["CFBundleIdentifier"] + ".keyboard"
-                or extension_info["NSExtension"]["NSExtensionPointIdentifier"] != "com.apple.keyboard-service"):
-            raise ValueError("App and keyboard must have matching identifiers and a shared App Group")
+        group = check_targets(host_info, extension_info)
 
         template = Path(__file__).with_name("WeBoard.entitlements").read_bytes()
         entitlements = plistlib.loads(template.replace(b"$(WEBOARD_GROUP)", group.encode()))
