@@ -26,6 +26,7 @@ IPA layouts distinct. Use KeyRows for the visible letters and glide geometry.
 Test the actual packaged word lists on Android. AAPT unwraps .gz assets, so
 the compressed word lists use .gzip. Keep the APK independent of Gboard.
 
-For an authorized release, verify the optimized APK updates the previous
-download, then run ../yhwh/bin/publish-yhwh-apk weboard build/weboard-optimized.apk
-and compare the downloaded bytes. The unlisted download page uses that Worker.
+For a release, push source changes to master. The hosted Android preview
+publisher signs the existing download and verifies both mirrors. To retry
+a completed build, choose We Board in the hub's [Update apps](https://github.com/thedynamiclinker/thedynamiclinker.com/actions/workflows/update-apps.yml) action.
+Preserve the preview signing record and the app and keyboard profiles.
