@@ -7,6 +7,7 @@ On first launch, choose Apple Keyboard, Gboard or Samsung Keyboard, or import an
 To enable the keyboard, open **Settings → General → Keyboard → Keyboards → Add New Keyboard → We Board**. Hold the globe to switch. Reopen the keyboard after changing settings.
 
 - The first two suggestions prioritize English corrections and completions from the iPhone’s on-device text checker. The third spot can show a personal shortcut or a bundled cross-script match. Tap the chevron to open the full scrollable list. Try `girl` for 𒊩 and 女, or `nihao` for 你好.
+- In **Edit settings and shortcuts → Suggestion languages**, tap a cell or an entire row or column, then return and save. Try `g` → ㄱ, `ga` → 가, `han` → 한 and `hangul` → 한글. Hangul completions include longer matches in the chevron. Early Proto-Sinaitic pictures insert Egyptian Unicode mnemonics.
 - Tapping an English suggestion adds a space at the end of the field. An immediately typed punctuation mark takes its place. Tapping a shortcut inserts its exact output.
 - Space or punctuation accepts a close spelling correction. Press Backspace immediately to restore your spelling, then type a space to keep it. Personal shortcuts only expand when tapped.
 - Add personal shortcuts in the app, one per line, such as `girl=𒊩`. Use the same keyword again for another option. Turn on **Use iOS text shortcuts** to include available [iOS shortcut pairs](https://developer.apple.com/documentation/uikit/uilexicon). The extension uses these in memory only.

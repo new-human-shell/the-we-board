@@ -49,6 +49,7 @@ struct Settings: Codable, Equatable {
     private var flags = [String: Bool]()
     var useSystemShortcuts = false
     var shortcuts = ""
+    var disabledPairs: Set<String>? // Absent on older installs, with all routes enabled.
 
     init(_ profile: Profile = .apple) {
         apply(profile)

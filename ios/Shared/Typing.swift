@@ -2,7 +2,7 @@ import Foundation
 
 enum Typing {
     static func word(before: String, after: String) -> String? {
-        // Limit replacements to whole English words, including contractions.
+        // Allow a new ASCII reading immediately after an inserted Korean block.
         guard after.first.map({ $0.isWhitespace || ".,!?:;)]}".contains($0) }) ?? true else { return nil }
         let word = String(before.reversed().prefix {
             ($0.isASCII && $0.isLetter) || $0 == "'" || $0 == "’"
@@ -11,6 +11,7 @@ enum Typing {
             word.last?.isLetter == true
         else { return nil }
         if let previous = before.dropLast(word.count).last,
+            !previous.unicodeScalars.allSatisfy({ (0xAC00...0xD7A3).contains($0.value) || (0x3130...0x318F).contains($0.value) }),
             !previous.isWhitespace && !"([{\"“".contains(previous)
         {
             return nil
@@ -129,16 +130,5 @@ enum Typing {
         var outputs = Set(standard)
         let custom = shortcuts.filter { !$0.isEmpty && outputs.insert($0).inserted }
         return Suggestions(items: Array(standard.prefix(2)) + custom + Array(standard.dropFirst(2)), standard: Set(standard))
-    }
-
-    static func bundledShortcuts(_ source: String) -> [String: [String]] {
-        var result = [String: [String]]()
-        for line in source.split(whereSeparator: \.isNewline) where line.first != "#" {
-            let parts = line.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false)
-            guard parts.count >= 2, !parts[0].isEmpty, !parts[1].isEmpty else { continue }
-            let key = parts[0].lowercased()
-            result[key, default: []].append(String(parts[1]))
-        }
-        return result
     }
 }

@@ -106,7 +106,7 @@ public class CoreIntegrationTest {
         File file = new File(application.getFilesDir(), "dictionary.txt");
         String previous = "# weboard dictionary v2\nb\t𓉐\t#@proto_sinaitic>proto_sinaitic Beth\n"
                 + "han\t한\t# My own note\n# weboard built-in rows AQ==\n";
-        Files.writeString(file.toPath(), previous);
+        Files.write(file.toPath(), previous.getBytes(StandardCharsets.UTF_8));
         DictionaryRepository repository = DictionaryRepository.get(application);
         assertNull(repository.loadError());
         assertEquals("My own note", repository.snapshot().get(1).comment);

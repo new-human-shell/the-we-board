@@ -157,6 +157,9 @@ private struct SetupView: View {
             Text("Haptic feedback depends on iOS and your device.")
         }
         Section {
+            NavigationLink("Suggestion languages") { SuggestionGrid(settings: $draft) }
+        }
+        Section {
             Toggle("Use iOS text shortcuts", isOn: $draft.useSystemShortcuts)
             TextEditor(text: $draft.shortcuts)
                 .autocorrectionDisabled()

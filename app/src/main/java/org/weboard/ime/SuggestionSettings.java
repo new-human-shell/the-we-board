@@ -81,7 +81,11 @@ final class SuggestionSettings {
         scroll.setPadding(0, 0, 0, views.dp(7));
         LinearLayout columns = views.row();
         scroll.addView(columns);
-        for (Output output : Output.values()) {
+        // Keep Hangul within the first screen on phones without changing stored pair IDs.
+        List<Output> scripts = new ArrayList<>(java.util.Arrays.asList(Output.values()));
+        scripts.remove(Output.HANGUL);
+        scripts.add(1, Output.HANGUL);
+        for (Output output : scripts) {
             String script = outputName(output);
             LinearLayout column = views.column();
             addToggle(column, SuggestionLanguages.column(output), script.replace("-", "-\n"), "All suggestions in " + script,

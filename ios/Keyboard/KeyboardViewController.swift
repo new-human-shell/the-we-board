@@ -22,7 +22,9 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     }
     private var personal = [String: [String]]()
     private var shortcuts = [String: [String]]()
-    private var bundled = [String: [String]]()
+    private var bundled = ScriptIndex()
+    private var requestedPairs: Set<String>?
+    private lazy var earlyLetters = UIImage(named: "proto-sinaitic-preview")?.cgImage
     private var generation = 0
     private let dictionaryQueue = DispatchQueue(label: "org.weboard.english", qos: .userInitiated)
     private var stripRevision = 0
@@ -69,11 +71,8 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let lexicon = EnglishTyping.loadBundled()
             let context = EnglishContext.loadBundled()
-            let words = Bundle.main.url(forResource: "dictionary", withExtension: "txt")
-                .flatMap { try? String(contentsOf: $0, encoding: .utf8) }.map(Typing.bundledShortcuts) ?? [:]
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
-                self.bundled = words
                 self.english = lexicon
                 self.englishContext = context
                 if self.viewIfLoaded?.window != nil { self.updateStrip() }
@@ -88,10 +87,29 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         ])
     }
 
+    private func loadSuggestions(disabled: Set<String>) {
+        guard requestedPairs != disabled else { return }
+        requestedPairs = disabled
+        bundled = ScriptIndex()
+        dictionaryQueue.async { [weak self] in
+            func read(_ name: String) -> String {
+                Bundle.main.url(forResource: name, withExtension: "txt")
+                    .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+            }
+            let index = ScriptIndex(dictionary: read("dictionary"), hangul: read("hangul"), disabled: disabled)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.requestedPairs == disabled else { return }
+                self.bundled = index
+                if self.viewIfLoaded?.window != nil { self.updateStrip() }
+            }
+        }
+    }
+
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         layer = (try? AppGroup.layer()) ?? KeyboardLayer()
         settings = layer.apply(to: (try? AppGroup.read()) ?? Settings())
+        loadSuggestions(disabled: settings.disabledPairs ?? [])
         switch layer.theme {
         case "dark", "slate": overrideUserInterfaceStyle = .dark
         case "light": overrideUserInterfaceStyle = .light
@@ -451,6 +469,8 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         moreButton?.isHidden = true
         for button in candidates {
             button.setTitle(nil, for: .normal)
+            button.setImage(nil, for: .normal)
+            button.accessibilityLabel = nil
             button.isEnabled = false
         }
     }
@@ -467,8 +487,10 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
             checker.completions(forPartialWordRange: $0.range, in: $0.text, language: "en_US")
         } ?? []
         let key = word.lowercased()
-        let matches = (personal[key] ?? []) + (shortcuts[key] ?? []) + (bundled[key] ?? [])
+        let shortcutsForKey = (personal[key] ?? []) + (shortcuts[key] ?? [])
+        let index = bundled
         dictionaryQueue.async { [weak self] in
+            let matches = shortcutsForKey + index.matches(key)
             let predicted = model?.after(current.older, current.previous) ?? []
             let ranked: Typing.Suggestions
             var correction: String?
@@ -496,9 +518,24 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         }
     }
 
+    // These are pictures only. Selection always commits the original Unicode mnemonic.
+    private func earlyLetter(_ title: String) -> UIImage? {
+        guard title.count == 1, let sign = title.first, let key = offered?.input.word.lowercased(),
+              bundled.usesEarlyLetter(title, for: key), let sheet = earlyLetters,
+              let index = Array("𓃾𓉐𓌙𓉿𓀠𓌉𓏭𓉗𓄤𓂝𓂧𓍢𓈖𓆓𓊽𓁹𓂋𓇉𓎗𓁶𓌔𓏴").firstIndex(of: sign)
+        else { return nil }
+        let size = CGFloat(sheet.width) / 6
+        let tile = CGRect(x: CGFloat(index % 6) * size, y: CGFloat(index / 6) * size, width: size, height: size)
+        guard let glyph = sheet.cropping(to: tile) else { return nil }
+        return UIImage(cgImage: glyph, scale: size / 26, orientation: .up).withRenderingMode(.alwaysTemplate)
+    }
+
     private func showCandidates() {
         for (button, title) in zip(candidates, items) {
-            button.setTitle(title, for: .normal)
+            let picture = earlyLetter(title)
+            button.setImage(picture, for: .normal)
+            button.setTitle(picture == nil ? title : nil, for: .normal)
+            button.accessibilityLabel = title
             button.isEnabled = true
         }
         if items.count > candidates.count {
@@ -532,7 +569,10 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "candidate", for: indexPath)
         var content = cell.defaultContentConfiguration()
-        content.text = items[indexPath.row]
+        let value = items[indexPath.row]
+        content.image = earlyLetter(value)
+        content.text = content.image == nil ? value : nil
+        cell.accessibilityLabel = value
         cell.contentConfiguration = content
         return cell
     }
@@ -548,7 +588,8 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
     }
 
     @objc private func choose(_ key: UIButton) {
-        if let title = key.currentTitle { accept(title) }
+        guard let index = candidates.firstIndex(of: key), items.indices.contains(index) else { return }
+        accept(items[index])
     }
 
     private func accept(_ title: String) {
@@ -613,7 +654,7 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
             undo = (proxy.documentIdentifier, ". ", " ")
         } else if settings[.correction], " .,!?;:\n".contains(input), let word,
             personal[word.lowercased()] == nil, shortcuts[word.lowercased()] == nil,
-            (word == "i" || bundled[word.lowercased()] == nil),
+            (word == "i" || bundled.exact[word.lowercased()] == nil),
             !(literal?.id == proxy.documentIdentifier && literal?.word == word),
             let corrected = correction(word)
         {
