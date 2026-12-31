@@ -59,7 +59,7 @@ final class PlainTextEditor {
 
     // Only rewrite the word we actually put immediately before this cursor.
     // Ordinary letter taps never need a synchronous read from the host app.
-    private boolean matches(InputConnection connection, String expected) {
+    boolean matches(InputConnection connection, String expected) {
         if (Build.VERSION.SDK_INT >= 31) {
             SurroundingText context = connection.getSurroundingText(expected.length(), 0, 0);
             if (context != null) {

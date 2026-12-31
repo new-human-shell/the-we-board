@@ -38,6 +38,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.Assert.*;
@@ -176,6 +177,183 @@ public class CompositionTest {
         ime.onSpace();
         assertEquals("the ", text());
         assertPlain();
+    }
+
+    @Test public void quickSpaceCanUseSpellingWhileMappingRankingIsBusy() throws Exception {
+        type("te");
+        drain();
+        // The dictionary worker takes this lock for the usage snapshot. Hold it
+        // until Space to exercise a completed spelling with the grid still pending.
+        synchronized (repository) {
+            type("h");
+            Field field = WeboardService.class.getDeclaredField("pendingWords");
+            field.setAccessible(true);
+            ((Future<?>) field.get(ime)).get(5, TimeUnit.SECONDS);
+            ime.onSpace();
+            assertEquals("the ", text());
+        }
+        drain();
+        assertTrue(candidates().stream().noneMatch(c -> c.trigger.equals("teh")));
+        assertPlain();
+    }
+
+    @Test public void backspaceReopensTypedAndTappedWordsAndKeepsTheirContext() throws Exception {
+        preferences.shared().edit().putBoolean(ImePreferences.WE_BOARD, false).commit();
+        type("on my own ");
+        ime.onBackspace();
+        assertEquals("on my own", text());
+        ime.onBackspace();
+        ime.onBackspace();
+        assertEquals("on my o", text());
+        Candidate own = candidates().stream().limit(2).filter(c -> c.output.equals("own")).findFirst().orElseThrow();
+        ime.onCandidate(own);
+        assertEquals("on my own ", text());
+        ime.onBackspace();
+        type("er");
+        assertEquals("on my owner", text());
+        assertTrue(candidates().stream().anyMatch(c -> c.word && c.trigger.equals("owner")));
+        assertPlain();
+    }
+
+    @Test public void undoAfterPunctuationRestoresTheTwoWordsOfContext() throws Exception {
+        preferences.shared().edit().putBoolean(ImePreferences.WE_BOARD, false).commit();
+        type("on my teh");
+        drain();
+        ime.onText("!");
+        assertEquals("on my the!", text());
+        ime.onBackspace();
+        assertEquals("on my teh", text());
+        for (int i = 0; i < 3; i++) ime.onBackspace();
+        type("o");
+        assertTrue(candidates().stream().limit(2).anyMatch(c -> c.output.equals("own")));
+        assertEquals("on my o", text());
+    }
+
+    @Test public void nextWordDoesNotReplaceAnUnreportedHostEditOrSelection() throws Exception {
+        type("thank ");
+        Candidate you = candidates().get(0);
+        assertEquals("you", you.output);
+        connection.getEditable().replace(0, 5, "other");
+        ime.onCandidate(you);
+        assertEquals("other ", text());
+        type("thank ");
+        you = candidates().get(0);
+        connection.commitText("both", 1);
+        Selection.setSelection(connection.getEditable(), 12, 16);
+        ime.onCandidate(you);
+        assertEquals("other thank both", text());
+        assertEquals(12, Selection.getSelectionStart(connection.getEditable()));
+        assertEquals(16, Selection.getSelectionEnd(connection.getEditable()));
+    }
+
+    @Test public void backspaceNeverReopensAnEditedWordOrAnotherEditorsWord() throws Exception {
+        type("thank ");
+        connection.getEditable().replace(0, 5, "other");
+        ime.onBackspace();
+        assertEquals("other", text());
+        assertTrue(candidates().isEmpty());
+        type(" thank ");
+        ime.onFinishInput();
+        connection = new BaseInputConnection(new View(RuntimeEnvironment.getApplication()), true);
+        connection.commitText("thank ", 1);
+        ime.connection = connection;
+        ime.onStartInput(ime.info, false);
+        ime.onBackspace();
+        assertEquals("thank", text());
+        assertTrue(candidates().isEmpty());
+    }
+
+    @Test public void bundledHangulStillAllowsApostrophesAndExplicitConversion() throws Exception {
+        type("im");
+        List<Candidate> choices = candidates();
+        assertEquals("I'm", choices.get(0).output);
+        assertTrue(choices.stream().anyMatch(c -> c.output.equals("임")));
+        ime.onSpace();
+        assertEquals("I'm ", text());
+        ime.onBackspace();
+        assertEquals("im", text());
+        ime.onSpace();
+        assertEquals("im ", text());
+        enableSpaceConversion();
+        type("im ");
+        assertEquals("im 임", text());
+        preferences.shared().edit().putBoolean("space_selects_candidate", false).commit();
+        repository.merge(List.of(new Entry("im", "personal phrase", "")));
+        ime.onStartInput(ime.info, true);
+        drain();
+        type(" im");
+        drain();
+        ime.onSpace();
+        assertEquals("im 임 im ", text());
+    }
+
+    @Test public void bundledHangulAllowsEnglishWordBreaksAndPersonalOverrides() throws Exception {
+        type("thankyou");
+        assertTrue(candidates().stream().anyMatch(c -> c.output.equals("고마워")));
+        ime.onSpace();
+        assertEquals("thank you ", text());
+        ime.onBackspace();
+        assertEquals("thankyou", text());
+        ime.onCandidate(candidates().stream().filter(c -> c.output.equals("고마워")).findFirst().orElseThrow());
+        assertEquals("고마워", text());
+        type(" iloveyou");
+        drain();
+        ime.onText("!");
+        assertEquals("고마워 I love you!", text());
+        repository.merge(List.of(new Entry("thankyou", "고마워", "my own copy")));
+        ime.onStartInput(ime.info, true);
+        drain();
+        type(" thankyou");
+        drain();
+        ime.onSpace();
+        assertEquals("고마워 I love you! thankyou ", text());
+    }
+
+    @Test public void spaceAfterATapAndPunctuationRunsDoNotLeaveExtraSpaces() throws Exception {
+        preferences.shared().edit().putBoolean("auto_space", true).commit();
+        type("thank ");
+        ime.onCandidate(candidates().get(0));
+        ime.onSpace();
+        assertEquals("thank you ", text());
+        type("how are ");
+        ime.onCandidate(candidates().get(0));
+        type("?! ");
+        assertEquals("thank you how are you?! ", text());
+        type("hello !");
+        assertEquals("thank you how are you?! hello ! ", text());
+        assertPlain();
+    }
+
+    @Test public void undoKeepsTheRejectedSpellingAvailableOnlyInThisField() throws Exception {
+        type("teh");
+        drain();
+        ime.onSpace();
+        assertEquals("the ", text());
+        ime.onBackspace();
+        ime.onSpace();
+        type("and teh");
+        assertTrue(candidates().stream().anyMatch(c -> c.output.equals("the")));
+        ime.onSpace();
+        assertEquals("teh and teh ", text());
+        ime.onFinishInput();
+        ime.onStartInput(ime.info, false);
+        type("teh");
+        drain();
+        ime.onSpace();
+        assertEquals("teh and teh the ", text());
+    }
+
+    @Test public void delayedCorrectionReportKeepsDoubleSpacePeriod() throws Exception {
+        ime.info.initialSelStart = ime.info.initialSelEnd = 0;
+        ime.onStartInput(ime.info, false);
+        type("dont");
+        drain();
+        ime.onUpdateSelection(0, 0, 4, 4, -1, -1);
+        ime.onSpace();
+        assertEquals("don't ", text());
+        ime.onUpdateSelection(4, 4, 6, 6, -1, -1);
+        ime.onSpace();
+        assertEquals("don't. ", text());
     }
 
     @Test public void hostEditsAndSelectionsInvalidateReplacementsEvenBeforeCallbacks() throws Exception {

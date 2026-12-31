@@ -139,10 +139,21 @@ shortcut. Within the mappings, exact triggers come before prefix matches. To tur
 Use We Board suggestions**. Try `nan` for 男,
 `hi` or `nichi` for 日, `munus`, `girl`, or `woman` for 𒊩, or `sar` for 𒊬.
 Tap a suggestion to insert it.
-Exact mappings keep their literal spelling on Space by default. **Typing & candidates →
-Space selects exact matches** turns on conversion with Space. A word suggestion adds
-a space. Punctuation replaces that space. After autocorrection, tap Backspace once to
-restore your spelling. **Voice typing → Hide microphone while typing** is off by default. Existing choices are kept.
+Exact personal mappings keep their literal spelling on Space by default.
+**Typing & candidates → Space selects exact matches** turns on conversion with Space.
+If only a built-in Hangul mapping shares the spelling, English autocorrect can still
+supply spaces or an apostrophe. Try `im`, `thankyou` or `iloveyou`. Tap the Korean
+result in the grid to choose it instead.
+
+A word suggestion adds a space. Punctuation takes its place, and a habitual tap on
+Space keeps just one space. Backspace after Space reopens the word for editing.
+Backspace immediately after autocorrection restores your spelling. We Board leaves
+that spelling alone if you repeat it while typing in the same field. This last
+choice clears on a cursor move or field change and is never written to disk.
+
+Try `I'm running` for **late**, `a few` for **minutes**, and `see you tomm` for
+**tomorrow**. Short forms such as `pls` and `omw` expand only when tapped.
+**Voice typing → Hide microphone while typing** is off by default. Existing choices are kept.
 The tools button returns when you finish the word. All the sections below are under **We Board**.
 
 ## Suggestion languages

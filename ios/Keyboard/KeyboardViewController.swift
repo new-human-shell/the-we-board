@@ -452,8 +452,9 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         let checked = spelling(checkerInput(word))
         guard let english else { return Typing.replacement(for: word, guesses: checked.guesses) }
         return dictionaryQueue.sync {
-            let predicted = input.flatMap { englishContext?.after($0.older, $0.previous) } ?? []
-            let match = english.matches(word, known: checked.known, guesses: checked.guesses, context: predicted)
+            let context = input.flatMap { englishContext?.after($0.older, $0.previous) } ?? []
+            let predicted = english.predictions(after: input?.previous ?? "", context: context)
+            let match = english.matches(word, known: checked.known, guesses: checked.guesses, context: predicted, model: englishContext)
             return match.automatic ? Typing.replacement(for: word, guesses: match.guesses) : nil
         }
     }
@@ -491,16 +492,17 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
         let index = bundled
         dictionaryQueue.async { [weak self] in
             let matches = shortcutsForKey + index.matches(key)
-            let predicted = model?.after(current.older, current.previous) ?? []
+            let context = model?.after(current.older, current.previous) ?? []
+            let predicted = lexicon?.predictions(after: current.previous, context: context) ?? context
             let ranked: Typing.Suggestions
             var correction: String?
             if word.isEmpty {
                 let next = predicted.map(\.word)
                 ranked = Typing.Suggestions(items: next, standard: Set(next))
             } else {
-                let match = lexicon?.matches(word, known: checked.known, guesses: checked.guesses, context: predicted)
+                let match = lexicon?.matches(word, known: checked.known, guesses: checked.guesses, context: predicted, model: model)
                     ?? EnglishTyping.Matches(guesses: checked.guesses, leading: 0, automatic: true)
-                let completed = lexicon?.completions(completions, for: word, context: predicted) ?? completions
+                let completed = lexicon?.completions(completions, for: word, context: predicted, previous: current.previous) ?? completions
                 let prefer = lexicon?.prefersCompletions(for: word, among: completed) == true
                 ranked = Typing.suggestions(word: word, known: checked.known || lexicon?.recognizes(word) == true,
                     guesses: match.guesses, completions: completed, shortcuts: matches, leadingGuesses: match.leading,
@@ -654,9 +656,8 @@ final class KeyboardViewController: UIInputViewController, UITableViewDataSource
             undo = (proxy.documentIdentifier, ". ", " ")
         } else if settings[.correction], " .,!?;:\n".contains(input), let word,
             personal[word.lowercased()] == nil, shortcuts[word.lowercased()] == nil,
-            (word == "i" || bundled.exact[word.lowercased()] == nil),
             !(literal?.id == proxy.documentIdentifier && literal?.word == word),
-            let corrected = correction(word)
+            let corrected = correction(word), bundled.allowsCorrection(of: word, to: corrected)
         {
             replace(word, with: corrected + input)
             undo = (proxy.documentIdentifier, corrected + input, word)

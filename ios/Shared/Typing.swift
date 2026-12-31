@@ -59,17 +59,27 @@ enum Typing {
 
     static func replacement(for word: String, guesses: [String]) -> String? {
         if word == "i" { return "I" }
-        guard word.count >= 3, word.dropFirst() == word.dropFirst().lowercased(),
-            let guess = guesses.first, (1...34).contains(guess.count),
-            guess.allSatisfy({ ($0.isASCII && $0.isLetter) || $0 == "'" || $0 == "’" })
+        guard word.dropFirst() == word.dropFirst().lowercased(),
+            let guess = guesses.first, (1...34).contains(guess.count)
         else { return nil }
+        if word.lowercased() == "im" && guess.lowercased() == "i'm" { return "I'm" }
+        guard word.count >= 3 else { return nil }
+        if guess.contains(" ") {
+            let parts = guess.split(separator: " ", omittingEmptySubsequences: false)
+            guard word.count >= 5, parts.count == 2, parts[1].count >= 2,
+                  parts[0].count >= 2 || ["a", "i"].contains(parts[0].lowercased()),
+                  parts.joined().lowercased() == word.lowercased(),
+                  word.allSatisfy({ $0.isASCII && $0.isLetter }) else { return nil }
+            return matchCase(guess, to: word)
+        }
+        guard guess.allSatisfy({ ($0.isASCII && $0.isLetter) || $0 == "'" || $0 == "’" }) else { return nil }
         let distance = editDistance(word, guess)
         guard distance > 0 && distance <= (word.count >= 6 ? 2 : 1) else { return nil }
         return matchCase(guess, to: word)
     }
 
-    // Adjacent transpositions count as one mistap. Only the system checker's
-    // most probable guess is considered for automatic replacement.
+    // Adjacent transpositions count as one mistap. Only the first ranked
+    // guess is eligible for automatic replacement.
     private static func editDistance(_ first: String, _ second: String) -> Int {
         let a = Array(first.lowercased()), b = Array(second.lowercased())
         var previous = Array(0...b.count)

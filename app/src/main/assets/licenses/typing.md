@@ -92,7 +92,16 @@ Run `python3 scripts/build-english-context.py --evaluate` with Python 3.10+
 to rebuild the asset and report top-two recall on the 5% of OANC documents
 held out from training. The generator validates its source text by SHA-256
 and stores downloaded inputs in `build/english-context/`. The app reads only
-the resulting table, entirely on device.
+the resulting table, entirely on device. Original two-word messaging cues in
+`words/english-messages.tsv` supplement the learned continuations.
+
+Run `python3 scripts/build-english-pairs.py` after building the context table.
+It uses the same training documents and licensing terms as the context model.
+The result, `typing/english-pairs.bin.gzip`, records how much more often two
+words occur together than their individual frequencies would predict. Rebuild
+it whenever the English word list changes. Both keyboards check the word list
+checksum before using these row numbers and fall back to ordinary suggestions
+if the table is unavailable.
 
 ## SCOWL US English dictionary notice
 

@@ -36,6 +36,17 @@ struct ScriptIndex {
         (exact[key] ?? []) + (completions[key] ?? [])
     }
 
+    /// A Hangul reading can also be English without punctuation or a space.
+    /// Non-Korean exact mappings and personal shortcuts still protect the trigger.
+    func allowsCorrection(of word: String, to correction: String) -> Bool {
+        let key = word.lowercased()
+        guard let outputs = exact[key], word != "i" else { return true }
+        let spelling = correction.lowercased().filter { $0 != "'" && $0 != " " }
+        return spelling == key && correction.count == word.count + 1 && outputs.allSatisfy {
+            $0.unicodeScalars.allSatisfy { (0xAC00...0xD7A3).contains($0.value) || (0x3130...0x318F).contains($0.value) }
+        }
+    }
+
     func usesEarlyLetter(_ value: String, for key: String) -> Bool {
         previews[key]?.contains(value) == true
     }

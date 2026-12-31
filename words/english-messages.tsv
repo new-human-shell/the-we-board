@@ -1,0 +1,277 @@
+# Two-word context(s), separated by |, then a tab and likely continuations.
+# First two lead the suggestion strip. Others supplement the learned choices.
+
+# Coordinating a trip, arrival or pickup
+i'm on	my the a
+i am|we are	going on not here almost still ready home coming running sorry
+on my	way own phone list mind computer
+on our	way own side list phones
+my way|our way	to home back over there now
+we're on	our the a
+i'm heading|we're heading|i'm headed|we're headed	home out to back over there downtown
+heading to|headed to	the work bed school lunch dinner town
+heading out	now of soon for to in if
+leaving now	for see and will should
+heading home|headed home|going home|coming home	now soon from early tonight after for tomorrow
+i'm coming|we're coming	over home back to in now with too
+coming over|come over	tonight for to tomorrow later here after now this
+i'm leaving|we're leaving	now in soon the work for early at
+i'm almost|we're almost	there done home ready finished out back
+almost there	now just only see
+i'm running|we're running	late behind out errands a
+running a	little few bit
+running late|running behind	sorry by for this but today again
+a little	bit more late longer while early behind too
+little bit	of late longer more earlier later
+little late|bit late	today sorry but for to this
+i'm stuck|we're stuck	in at on here with
+i'll be|we'll be	there right home back ready in late at over leaving
+be right	back there over with here
+be there	in soon at by around for tomorrow shortly
+there in|home in|back in|leave in	a the about five ten twenty just
+in a	while few minute little bit couple second meeting hurry
+a few	minutes days more things questions hours weeks times seconds people
+few more|couple more	minutes days hours things weeks details questions
+a couple	of more hours days minutes
+couple of	days years minutes weeks months hours times things questions
+in about	ten five twenty half an thirty fifteen a two
+about twenty|about thirty	minutes five more hours miles
+about five|about ten|about fifteen	minutes years more hours miles
+five minutes|ten minutes|fifteen minutes|twenty minutes|thirty minutes	away ago late from or to before left early
+minutes away|minute away|hours away	from now still see
+be home	soon in by at late around tonight early
+be back	in soon at by home tomorrow later tonight
+get home|got home	safe from safely yet now late early last
+you home|you there|you here	yet now already still too
+i'm here|we're here	now in at for already outside if by
+i'm outside|we're outside	the now your waiting by in
+front door|back door	is open unlocked and please
+at your	place house office door convenience
+my place|your place	or at tonight tomorrow for around after instead
+the parking	lot garage spot space
+parking lot|parking garage	of by near at next behind outside in
+i'm waiting|we're waiting	for on outside in at here
+waiting for	you the me a them him her us everyone
+wait for	me you the a us them him her
+pick me|pick you|pick us|pick them|pick him|pick her	up from out
+drop me|drop you|drop us|drop them|drop him|drop her	off at
+at home	now with today tonight alone yet working
+at work	now today until still right tomorrow all
+from work|from school	today tomorrow early at yet now later
+my flight|our flight	is was leaves got just lands
+just landed|just arrived	at in home here safely
+
+# Timing, invitations and making plans
+what time	is do are will should can does works would tomorrow
+time do|time will|time can|time should	you we they i the
+time are	you we they the
+where should|when should|how should	we i they you
+where can|when can|how can	i you we they
+how much	is longer do are time does would will more
+are you	doing free going still coming ready available okay home sure there working busy
+are we	going still meeting doing on ready able
+you still	there have want coming need going up working planning available
+we still	on have need going doing meeting want good
+still on	for the track my this your
+are free|you're free|i'm free|we're free|you free|you available|i'm available	tomorrow tonight today now this later to for after around
+you coming|you heading	over home to back out tonight soon
+you leaving	now soon to for home tonight
+you going|i'm going|we're going	to out home back for over with
+you ready|i'm ready|we're ready|be ready	to for now in by
+getting ready	to for now
+ready to	go leave start get come eat head try
+you want	to me some a anything it the us
+you need	anything to me help a more some the
+need anything	else from at today before let
+do you	have want know think need like mind remember still
+would you	like mind please be rather want
+you like	to me a some the it
+you mind	if sending helping picking checking calling taking
+can we|could we	meet do get talk go reschedule move make try have
+should we|shall we|let's just	go do meet get try wait leave call
+let's go	to for out ahead back get home
+go out	for to tonight and tomorrow this
+meet up	for at tomorrow with later tonight after
+let's meet	up at tomorrow for there after
+can meet|to meet|we meet|i'll meet	you at up there for tomorrow in after
+meet you|see everyone|see y'all	there at in tomorrow soon later tonight
+see you	later soon tomorrow again there then tonight next at
+you tomorrow	morning at night afternoon evening around then
+you tonight|tomorrow morning|tomorrow afternoon|tomorrow evening	at around then after before for if
+or tomorrow	morning afternoon night evening at instead
+sometime this|sometime next	week weekend month year
+what works|that works|it works	for out well better with on too
+works best|work best	for with on when
+works for|work for	me you us everyone them
+does that	work sound mean look make help
+sound good|look good	to for enough with
+sounds good	to thanks see i'll let's can
+for lunch|for breakfast	today at tomorrow with this on later
+for dinner	tonight tomorrow at with on later
+to eat|grab lunch|grab dinner	at with today tonight tomorrow something later
+the grocery	store list shopping
+for tomorrow	morning night afternoon at instead if around
+
+# Calls, logistics and shared links
+can you|could you	please send help call tell check let get pick bring give make come
+will you	be please call send let pick bring come
+you please	send let call check help tell make bring pick give
+please send|please text|please email	me the your a us it
+please let	me us them everyone
+please call	me when us back
+let me	know see check ask get try think
+let us	know see get help start
+let you	know go decide choose
+me know|us know	when if what how where once as whether
+know when	you i it's we the to they
+know if	you i it there's we the that
+when you	get have can are come arrive leave need
+if you	have need want can don't get are
+if you're	free still interested not going looking available
+you get	home a here there back the time off
+i'll let|we'll let	you them everyone him her
+i'll call|i'll text|i'll email|i'll message|we'll call	you them back when later
+text me	when the back if please at your once later
+call me	when back if the please at your once later
+call you|text you|message you	back when later as tomorrow tonight in if soon
+call back|you back|me back	when in soon later tomorrow at please if
+get back|getting back	to into home from in on tomorrow
+talk to|speak to	you me someone them him her
+talk soon|talk later	thanks see i'll when
+can talk|to talk	to about later now tonight tomorrow
+i'll send|we'll send|i sent|just sent	you it the a them that
+send me|send you|sent me|sent you	the a your some an that my another
+send it|sent it|send that|forward it	to over again now later when
+a picture|a photo|a screenshot|a copy|a video	of to for please
+me a|you a	call message text picture link favor ride minute quick screenshot copy
+your phone	number is died was right has
+my phone	is number died was has
+phone number|email address|your address|my address	is for and please again
+your email|my email	address is from and please
+your message|my message|your text|my text	about from yet last earlier this
+shared the|sent the|got the	message link email picture details address wrong
+did you	see get know hear find call want have
+got your	message email text call number back
+just got	home back here a the your off to
+just left	the work home now for my
+what's your	name address favorite number plan email phone
+here's the	link address information plan list picture thing
+here you	go are can have
+
+# Family, greetings, thanks and everyday replies
+hey there|hi there|hello there	how i are can what's
+good morning|good afternoon|good evening	everyone how hope i are love
+how's it	going been looking coming working
+how's your	day week family morning back new
+how was	your the it work school dinner
+was your	day weekend trip night meeting flight
+your day|your weekend|your trip	going been so today at
+what are	you the we your they
+what's going	on to
+you doing	today tonight now tomorrow this okay anything
+you okay|you alright	now with out there today
+feel better|feeling better	soon now today yet already
+hope you	have feel get had enjoy can like
+hope you're	doing feeling well okay having enjoying
+all good	here now with on
+have a	good great nice wonderful safe lovely fun question
+good night	sleep everyone love see and sweet
+sleep well|sleep tight	tonight love and see
+happy birthday	to hope love have my
+happy new	year
+i love|we love	you it this that the
+love you|miss you	too so much more guys all both already
+i miss|we miss	you it the that
+i can't|we can't	wait believe make see find get remember
+can't wait	to for until till
+wait to	see get meet hear try go
+see your	face message new family pictures
+so much	for fun better more love to
+thanks so	much
+thanks for	your letting the sharing all helping checking getting coming
+you for	your the everything being helping coming letting
+for your	help time patience support message email
+for checking	in on with
+appreciate it|appreciate you	so very thanks really
+really appreciate	it your you the
+i'm sorry|so sorry	for about to i that you
+sorry for	the being not your my calling
+the late	reply notice response message
+late reply|late response	i to sorry just
+to hear	that from about it
+hear from	you them him her
+no worries	at thanks i it's happy see
+no problem	at with i it's thanks happy see
+don't worry	about i it's we
+it's okay|that's okay	i no don't thanks if
+that's fine	with thanks i for
+that's great|that's good	news to i for thanks
+that's awesome|that's amazing	thanks i news so what
+nice to|great to	see meet hear know have
+good to	know see hear go meet
+i just	wanted got don't want saw sent need realized
+just wanted|just want|i wanted	to a you some
+i forgot	to about my the
+wanted to	ask see let say know check make tell
+i'm just	checking getting going about trying leaving
+just checking	in to on if
+checking in|check in	on with to and at
+i'm thinking	about of we it
+thinking about	you it the going getting what
+i'm not	sure going really feeling able home ready
+not sure	if what yet how about when why where
+don't know	if what how why when where yet
+i didn't|we didn't	know have get see mean realize think
+didn't mean	to it that
+don't forget	to your the about
+forgot to	mention ask send call tell bring
+i need|we need	to a your some more help
+i'll try|we'll try	to again that it
+i will|we will	be let get call send have see try
+about to	leave go head get start call
+
+# Scheduling, messages and working together
+a quick	question call reminder update chat look meeting
+quick question	about for regarding on before
+a question	about for regarding or to
+question for	you me the everyone
+take a	look break minute few picture quick moment
+a look	at and when for
+look at	the this it my that your
+you check	the if your this on my
+check your	email messages phone calendar inbox
+check the	schedule link calendar address details status
+have time	to for today tomorrow now this
+a minute	to or please ago and
+a moment	to please of and
+free to	call reach ask send text let use
+set up	a the an your my
+a meeting|a call	with at in tomorrow to for this today
+the meeting|our meeting	is at tomorrow today was starts went
+meeting at|call at	the noon work my your
+schedule a	meeting call time visit
+reschedule the	meeting appointment call
+my calendar|your calendar	for is and to today
+the appointment|my appointment	is at with for tomorrow today
+my schedule|your schedule	is for looks this today tomorrow
+works better	for with than on
+time works	best for better well
+the details|more details	about of for on when
+an update	on about from for when
+update on	the this your that my
+any updates	on from about yet for
+get this	done to working fixed ready
+to finish	the this up it my
+finish up	here the work and
+working from	home the my a
+working on	the it this a that my
+you working	on today tomorrow tonight at this
+i'm working|we're working	on from late today tomorrow
+just finished	the work my a lunch dinner
+i'm done|we're done	with for now here working
+as usual	i we and but
+this works	for well better too
+reach out	to if when any
+let's try	to again it that tomorrow
+try again	later tomorrow in now
+try to	get make call find do see

@@ -142,18 +142,54 @@ public class TypingQualityTest {
         assertTrue(typing.suggest("en-US", "form", "away", "from").stream().noneMatch(c -> c.exact));
     }
 
+    @Test public void everydayMessagesUseThePreviousTwoWordsEvenWithAnEarlyMistap() {
+        for (String[] row : new String[][]{
+                {"I'm", "almost", "", "there"}, {"I'm", "running", "", "late"},
+                {"a", "few", "", "minutes"}, {"can", "you", "se", "send"},
+                {"how", "are", "yu", "you"}, {"see", "you", "tomm", "tomorrow"},
+                {"I", "was", "thik", "thinking"}, {"do", "you", "wa", "want"}}) {
+            Candidate first = typing.suggest("en-US", row[2], row[0], row[1]).get(0);
+            assertEquals(String.join(" ", row), row[3], first.output);
+            assertFalse(first.exact);
+        }
+    }
+
+    @Test public void repairsRunOnMessagesAndSpacebarSlipsWithoutForcingAmbiguousSplits() {
+        for (String[] pair : new String[][]{
+                {"imhere", "I'm here"}, {"dontknow", "don't know"}, {"cantwait", "can't wait"},
+                {"thankbyou", "thank you"}, {"iloveyou", "I love you"}, {"Howareyou", "How are you"}}) {
+            Candidate first = suggest(pair[0]).get(0);
+            assertEquals(pair[0], pair[1], first.output);
+            assertTrue(pair[0], first.exact);
+        }
+        for (String literal : List.of("bycycle", "into", "somebody", "THANkYOU", "questionare"))
+            assertTrue(literal, suggest(literal).stream().noneMatch(c -> c.exact));
+        assertTrue(typing.suggest("en-US", "Pancras", "London", "St").stream().noneMatch(c -> c.exact));
+    }
+
+    @Test public void shortFormsCanBeExpandedByTapButStayLiteralOnSpace() {
+        for (String[] pair : new String[][]{{"omw", "on my way"}, {"pls", "please"}, {"idk", "I don't know"}}) {
+            List<Candidate> choices = suggest(pair[0]);
+            assertEquals(pair[0], choices.get(0).output);
+            assertEquals(pair[1], choices.get(1).output);
+            assertTrue(choices.stream().noneMatch(c -> c.exact));
+        }
+    }
+
     @Test public void frequentWordsSurviveMultipleThumbErrors() throws Exception {
-        int topTwo = 0, wrongAutomatic = 0, total = 0;
+        int topTwo = 0, correctAutomatic = 0, wrongAutomatic = 0, total = 0;
         for (String line : Files.readAllLines(Paths.get("../tests/english-thumb-errors.tsv"))) {
             if (line.startsWith("#") || line.isEmpty()) continue;
             String[] pair = line.split("\t");
             List<Candidate> result = suggest(pair[0]);
             if (result.stream().limit(2).anyMatch(c -> c.output.equals(pair[1]))) topTwo++;
+            if (result.stream().anyMatch(c -> c.exact && c.output.equals(pair[1]))) correctAutomatic++;
             if (result.stream().anyMatch(c -> c.exact && !c.output.equals(pair[1]))) wrongAutomatic++;
             total++;
         }
         assertEquals(542, total);
-        assertTrue("Top two: " + topTwo + "/" + total, topTwo >= 410);
+        assertTrue("Top two: " + topTwo + "/" + total, topTwo >= 435);
+        assertTrue("Correct automatic replacements: " + correctAutomatic, correctAutomatic >= 155);
         assertTrue("Wrong automatic replacements: " + wrongAutomatic, wrongAutomatic <= 24);
         for (String word : Files.readAllLines(Paths.get("../tests/english-keep-literal.txt"))) {
             if (!word.startsWith("#") && !word.isEmpty())

@@ -15,6 +15,8 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.zip.CheckedInputStream;
+import java.util.zip.CRC32;
 import java.util.zip.GZIPInputStream;
 
 /**
@@ -49,10 +51,14 @@ public final class TypingModel {
     public List<Candidate> suggest(String language, String query, String olderWord, String previousWord) {
         if (query.length() > 30 || query.isEmpty() && (previousWord == null || previousWord.isEmpty())
                 || !load(language)) return Collections.emptyList();
-        String[] next = words.after(previousWord);
+        int previous = words.indexOf(previousWord);
+        String[] next = words.after(previous);
         EnglishContext.Predictions context = englishContext == null ? null : englishContext.after(olderWord, previousWord);
         Ranking ranking = new Ranking(query, false, context);
+        ranking.previous = previous;
         ranking.inPhrase = previousWord != null && !previousWord.isEmpty();
+        ranking.possibleName = words.spelling != null && ranking.initial && ranking.inPhrase
+                && previousWord.length() >= 2 && Character.isUpperCase(previousWord.charAt(0));
         if (query.isEmpty()) {
             if (context != null) for (int i = 0; i < context.size(); i++)
                 ranking.offer(context.word(i), 64 - i, false);
@@ -63,12 +69,12 @@ public final class TypingModel {
         int start = words.lowerBound(key);
         boolean known = words.matches(start, key);
         int literalWeight = known ? words.weight(start) : 0;
+        boolean english = words.spelling != null;
         int minimumPhraseEvidence = 0;
         if (known) {
             // Supply a missing tonos or an initial capital, keeping the literal available.
             String display = words.display(start++);
-            boolean english = language.equals("en-US");
-            int weight = words.weight(start - 1);
+            int weight = literalWeight;
             if (english && weight <= 118 && key.length() >= 3 && query.equals(key)) {
                 boolean lowercaseAcronym = !display.equals(key) && display.equals(display.toUpperCase(Locale.ROOT));
                 minimumPhraseEvidence = weight <= 85 ? 12 : lowercaseAcronym ? 14 : 22;
@@ -77,9 +83,17 @@ public final class TypingModel {
             int score = english && weight < 83 ? weight + 20 : 300;
             ranking.offer(display, score, language.equals("el-GR") || key.length() == 1, english, 10);
         }
-        int suffixCost = language.equals("en-US") && key.length() >= 3 ? 6 : 9;
+        int suffixCost = !english ? 9 : key.length() < 3 ? 4
+                : known && key.length() >= 4 && !ranking.inPhrase ? 6 : 1;
         for (int i = start; words.hasPrefix(i, key); i++) {
             int score = words.weight(i) - suffixCost * (words.length(i) - key.length());
+            if (english && ranking.accepts(score + EnglishPairs.MAX_BONUS)) {
+                score += words.pairs.bonus(previous, i);
+                // A single additional letter saves no taps. Prefer a useful longer
+                // completion if the two words are otherwise comparable.
+                if (ranking.inPhrase && key.length() >= 3 && key.length() <= 5
+                        && words.length(i) == key.length() + 1) score -= 7;
+            }
             if (ranking.accepts(score)) ranking.offer(words.display(i), score, false);
         }
         for (int i = 0; i < next.length; i++) {
@@ -95,7 +109,7 @@ public final class TypingModel {
             if (spelling.length() <= key.length()) continue;
             int cost = contextPrefixCost(key, spelling);
             if (cost >= 0) {
-                int score = 210 - i * 3 + context.strength(i) - cost - suffixCost * (spelling.length() - key.length());
+                int score = 218 - i * 2 + context.strength(i) - cost - suffixCost * (spelling.length() - key.length());
                 // A real word can also be a one-letter omission. Require the strongest
                 // observed continuation, a rare literal, and a large frequency difference.
                 boolean contextOmission = known && i == 0 && literalWeight <= 60
@@ -121,26 +135,42 @@ public final class TypingModel {
         if (!language.equals("te-IN") && key.length() >= 2 && key.length() <= 22) {
             // Fix an early mistap while the user is still halfway through a word.
             // Completions are tap choices, independent of the full-word autocorrection search.
-            Ranking partials = words.spelling != null && !known && key.length() >= 3
+            Ranking partials = english && !known && key.length() >= 3
                     ? new Ranking(query, false, context) : null;
             // On Space compare complete one-edit spellings separately from predictions
             // of what the user might still type. Keep literal prefix completions as rivals.
             ranking.collectBoundary = partials != null;
             corrections(key, !known, next, ranking, partials);
             ranking.collectBoundary = false;
-            if (!known && words.spelling != null && key.length() == 4) {
+            if (!known && english && key.length() == 4) {
                 nearbyPairs(key, next, ranking);
             }
-            if (!known && words.spelling != null && key.length() >= 5 && !words.hasPrefix(start, key)) {
+            if (!known && english && key.length() >= 5 && !words.hasPrefix(start, key)) {
                 words.spelling.suggest(key, next, ranking);
             }
-            if (!known && words.spelling != null && key.length() >= 4) {
+            if (!known && english && key.length() >= 4) {
                 soundalikes(key, next, ranking);
                 missingSpace(key, previousWord, ranking);
             }
             if (partials != null) {
-                for (int i = 0; i < partials.size; i++)
-                    ranking.offer(partials.results[i], partials.scores[i], false);
+                for (int i = 0; i < partials.size; i++) {
+                    int score = partials.scores[i];
+                    if (ranking.boundary.bestScore >= 65 && !ranking.inPhrase) score -= 6;
+                    // A longer form of the same correction is a useful tap target,
+                    // but does not make the complete spelling ambiguous on Space.
+                    if (ranking.auto && partials.results[i].startsWith(ranking.results[0])
+                            && !query.regionMatches(true, 0, ranking.results[0], 0, query.length() - 1))
+                        score = Math.min(score, ranking.scores[0] - ranking.requiredLead);
+                    ranking.offer(partials.results[i], score, false);
+                }
+            }
+        }
+        if (english) {
+            String expansion = EnglishMessages.expansion(key);
+            if (expansion != null) {
+                // Abbreviations are intentional. Tapping expands one, Space keeps it.
+                ranking.offer(query, 501, false, true, 10);
+                ranking.offer(expansion, 500, false);
             }
         }
         return ranking.finish();
@@ -211,7 +241,7 @@ public final class TypingModel {
             default: return false;
         }
         try (InputStream input = assets.open("typing/" + language + ".tsv.gzip")) {
-            words = new Words(language, input);
+            words = new Words(language, input, assets);
             englishContext = words.spelling == null ? null : EnglishContext.load(assets);
             soundalikes = words.spelling == null ? new String[0][] : loadSoundalikes();
             return true;
@@ -240,7 +270,11 @@ public final class TypingModel {
         int at = 0;
         while (at < key.length() && key.charAt(at) == word.charAt(at)) at++;
         if (at == key.length()) return 0;
-        if (key.length() < 3) return -1;
+        if (key.length() < 3) {
+            // Two typed letters and a very short word can already identify a
+            // contextual omission (e.g. "how are yu"). Leave it tap-only.
+            return key.length() == 2 && internalOmission(key, word) ? 55 : -1;
+        }
         int tail = key.length() - at - 1;
         char typed = key.charAt(at);
         if (tail > 0 && typed == word.charAt(at + 1) && key.charAt(at + 1) == word.charAt(at)
@@ -284,29 +318,90 @@ public final class TypingModel {
     }
 
     private void missingSpace(String key, String previousWord, Ranking ranking) {
-        for (int cut = 1; cut < key.length(); cut++) {
-            String left = key.substring(0, cut), right = key.substring(cut);
-            if (left.length() == 1 && !left.equals("a") && !left.equals("i") || right.length() < 2) continue;
-            int first = words.lowerBound(left), second = words.lowerBound(right);
-            if (!words.matches(first, left) || !words.matches(second, right)) continue;
-            int weight = Math.min(words.weight(first), words.weight(second));
-            if (weight < 80) continue;
-            String a = words.display(first), b = words.display(second);
-            if (Character.isUpperCase(b.charAt(0)) || Character.isUpperCase(a.charAt(0)) && !a.equals("I")) continue;
-            int evidence = englishContext.after(previousWord, a).bonus(b);
-            if (previousWord != null && !previousWord.isEmpty() && evidence < 22) {
-                int pair = englishContext.after("", a).bonus(b);
-                evidence = Math.max(evidence, pair - 3);
+        for (int cut = 1; cut <= key.length() - 2; cut++) {
+            String left = key.substring(0, cut);
+            if (cut == 1 && !left.equals("a") && !left.equals("i")) continue;
+            String expanded = EnglishMessages.contraction(left);
+            int first = words.indexOf(expanded == null ? left : expanded);
+            if (first < 0 || words.weight(first) < 80) continue;
+            String a = words.display(first);
+            boolean proper = Character.isUpperCase(a.charAt(0)) && !a.equals("I") && !a.startsWith("I'");
+            if (proper && !ranking.initial) continue;
+            String rest = key.substring(cut);
+            int second = words.indexOf(rest);
+            if (second >= 0) {
+                offerPair(key, previousWord, ranking, first, a, second, proper, expanded != null, false);
             }
-            if (key.length() < 7 && evidence < 7) continue;
-            int score = weight - 55 + evidence;
-            // A longer, common two-word phrase needs less contextual evidence
-            // than a short string that happens to split into dictionary entries.
-            boolean automatic = key.length() >= 5 && evidence >= 22 && weight >= 115
-                    || key.length() >= 7 && evidence >= 10 && weight >= 120
-                    || key.length() >= 8 && weight >= 125 && evidence >= 5;
-            ranking.offer(a + " " + b, score, automatic, false, 28);
+            // B, V or N is often touched instead of Space. Demand evidence for
+            // both words together before removing an actual letter.
+            if (cut >= 2 && rest.length() >= 3 && "bvn".indexOf(rest.charAt(0)) >= 0) {
+                int after = words.indexOf(rest.substring(1));
+                if (after >= 0) offerPair(key, previousWord, ranking, first, a, after, proper, expanded != null, true);
+            }
+            if (key.length() >= 7 && rest.length() >= 4 && !proper && words.weight(first) >= 125) {
+                String[] following = words.after(first);
+                for (String middle : following) {
+                    if (middle.length() < 2 || middle.length() > rest.length() - 2
+                            || !rest.regionMatches(true, 0, middle, 0, middle.length())) continue;
+                    String end = rest.substring(middle.length());
+                    // Three words require an observed two-word lead-in and an exact continuation.
+                    EnglishContext.Predictions predictions = englishContext.after(a, middle);
+                    if (predictions.size() == 0 || !predictions.word(0).equalsIgnoreCase(end)
+                            || predictions.strength(0) < 10 || words.indexOf(end) < 0) continue;
+                    ranking.offer(a + " " + middle + " " + predictions.word(0), 138, true, false, 32);
+                }
+            }
         }
+    }
+
+    private void offerPair(String key, String previousWord, Ranking ranking, int first, String a, int second,
+                           boolean proper, boolean restoredApostrophe, boolean strayKey) {
+        int weight = Math.min(words.weight(first), words.weight(second));
+        if (weight < 80) return;
+        String b = words.display(second);
+        proper |= Character.isUpperCase(b.charAt(0));
+        int evidence = englishContext.after(previousWord, a).bonus(b);
+        if (ranking.inPhrase && evidence < 22) {
+            evidence = Math.max(evidence, englishContext.after("", a).bonus(b) - 3);
+        }
+        int lift = words.pairs.bonus(first, second);
+        boolean frequentPair = weight >= 120 && (evidence >= 5 || lift >= 14);
+        if (strayKey && !frequentPair || proper && weight < 110) return;
+        if (key.length() < 7 && evidence < 7 && weight < 120 && lift < 10 && !restoredApostrophe) return;
+        // Phrase cues from either side are useful even when the continuation is
+        // too uncommon to appear among the handful of next-word suggestions.
+        int prior = ranking.context == null ? 0 : ranking.context.bonus(a);
+        int score = weight - 55 + evidence + Math.min(18, lift / 2) + prior / 2;
+        if (!frequentPair && key.length() < 7 && !restoredApostrophe) score -= 24;
+        if (proper && words.length(second) <= 2) return;
+        if (strayKey) score -= 20;
+        if (proper) score -= 20;
+        boolean clear = key.length() >= 5 && evidence >= 22 && weight >= 115
+                || key.length() >= 7 && evidence >= 10 && weight >= 120
+                || key.length() >= 8 && weight >= 125 && evidence >= 5
+                || key.length() >= 7 && weight >= 120 && lift >= 20
+                || key.length() >= 8 && weight >= 125 && prior >= 12;
+        if (a.equals("I") && words.weight(second) >= 145 && (evidence >= 4 || lift >= 10)) {
+            score += 34;
+            clear = key.length() >= 5;
+        }
+        if (restoredApostrophe) {
+            score += 24;
+            clear = key.length() >= 5 && (frequentPair || weight >= 130 && words.length(second) >= 4);
+        }
+        if (weight >= 145 && key.length() >= 6 && evidence >= 11) clear = true;
+        // Missing spaces beside a function word are common even if this
+        // particular pair has never occurred in the small training corpus.
+        if (!strayKey && !proper && key.length() >= 7 && weight >= 110
+                && (EnglishMessages.functionWord(a) || b.equals("the") || b.equals("your"))
+                && ranking.boundary.bestScore == Integer.MIN_VALUE && !words.hasPrefix(words.lowerBound(key), key)
+                && (ranking.size == 0 || ranking.scores[0] < 5)) clear = true;
+        if (ranking.boundary.bestScore >= 60 && ranking.boundary.omission && evidence < 18) {
+            score = Math.min(score, ranking.boundary.bestScore - 12);
+            clear = false;
+        }
+        if (strayKey) clear = clear && key.length() >= 7 && (evidence >= 12 || lift >= 25);
+        ranking.offer(a + " " + b, score, !proper && clear, false, 24);
     }
 
     private static String fold(String text) {
@@ -363,7 +458,7 @@ public final class TypingModel {
                 for (char c : words.keyboard.letters) {
                     boolean doubled = i > 0 && key.charAt(i - 1) == c;
                     correction(left + c + right, doubled ? 15 : 64, auto && i < key.length(), next, result,
-                            key.length() >= 4 ? partials : null, i);
+                            partials, i);
                 }
             }
         }
@@ -401,8 +496,13 @@ public final class TypingModel {
             for (int i = index; words.hasPrefix(i, key); i++) {
                 int suffix = words.length(i) - key.length();
                 if (suffix == 0 || suffix > 10) continue;
-                int score = words.weight(i) - cost - 13 - 8 * suffix;
-                if (partials.accepts(score)) partials.offer(words.display(i), score, false);
+                int score = words.weight(i) - cost - (ranking.inPhrase ? 7 : 14) - 2 * suffix;
+                if (partials.accepts(score + EnglishPairs.MAX_BONUS)) score += words.pairs.bonus(ranking.previous, i);
+                if (partials.accepts(score)) {
+                    String choice = words.display(i);
+                    if (!ranking.initial && Character.isUpperCase(choice.charAt(0))) score -= 19;
+                    partials.offer(choice, score, false);
+                }
             }
         }
         if (!words.matches(index, key)) return;
@@ -418,6 +518,9 @@ public final class TypingModel {
             if (finalLetter) cost = 50;
             else if (insertedAt == 0) cost = 49;
             else cost = "aeiou".indexOf(key.charAt(insertedAt)) >= 0 ? 40 : 45;
+        }
+        if (english && ranking.collectBoundary && ranking.query.length() >= 4) {
+            context = Math.max(context, words.pairs.bonus(ranking.previous, index) / 2);
         }
         int score = words.weight(index) - cost + context;
         if (ranking.collectBoundary) {
@@ -446,7 +549,11 @@ public final class TypingModel {
         boolean shortOmission = omission && ranking.query.length() <= 4 && !ranking.inPhrase;
         boolean canCorrect = auto && score >= (shortOmission ? 85 : english && key.length() >= 5 ? 47 : 65)
                 && (!english || cost < 0 || !Character.isUpperCase(display.charAt(0)));
-        ranking.offer(display, score, canCorrect, false, english && (cost >= 50 || omission && cost > 15) ? 22 : 10);
+        int margin = english && (cost >= 50 || omission && cost > 15) ? 22 : 10;
+        if (english && ranking.query.length() <= 4 && context < 12 && cost >= 0)
+            margin = Math.max(margin, 19);
+        if (english && ranking.query.length() >= 6 && cost == 54 && context >= 10) margin = 15;
+        ranking.offer(display, score, canCorrect, false, margin);
     }
 
     /** Top two distinct complete spellings, independent of display-only completion scores. */
@@ -489,7 +596,8 @@ public final class TypingModel {
         private final int[] scores = new int[results.length];
         private int size;
         final Boundary boundary = new Boundary();
-        boolean collectBoundary, inPhrase;
+        boolean collectBoundary, inPhrase, possibleName;
+        int previous = -1;
         private boolean auto;
         private int requiredLead = 10;
 
@@ -565,7 +673,7 @@ public final class TypingModel {
                             && results[i].regionMatches(true, 0, query, 0, query.length())
                             && scores[i] > boundary.bestScore) alternatives++;
                 }
-                if (alternatives >= 2) resolvedOmission = false;
+                if (alternatives >= 2 && query.length() < 6) resolvedOmission = false;
             }
             // A display-only prefix can edge out the best complete word in the strip.
             // Promote the supported spelling so a tap and a Space agree.
@@ -588,7 +696,9 @@ public final class TypingModel {
             boolean stretchedEnding = n >= 3 && query.charAt(n - 1) == query.charAt(n - 2)
                     && query.charAt(n - 2) == query.charAt(n - 3);
             boolean confident = (stripLead || boundaryLead) && !results[0].equals(query) && !upper && plainWord()
-                    && !(context != null && stretchedEnding);
+                    && !(context != null && stretchedEnding)
+                    && !(possibleName && n >= 4 && context.bonus(results[0]) < 12
+                    && !results[0].contains(" ") && !results[0].contains("'"));
             List<Candidate> candidates = new ArrayList<>(size);
             for (int i = 0; i < size; i++) {
                 candidates.add(Candidate.word(query, results[i], i == 0 && confident));
@@ -604,14 +714,17 @@ public final class TypingModel {
         private final String text;
         private final int[] offsets;
         final EnglishSpelling spelling;
+        final EnglishPairs pairs;
         private final int[] bucketStart, bucketEnd;
         private final byte[] lengths, weights;
 
-        Words(String language, InputStream input) throws IOException {
+        Words(String language, InputStream input, Assets assets) throws IOException {
             this.language = language;
             keyboard = new Geometry(KeyRows.rows(language));
             StringBuilder data = new StringBuilder();
-            try (InputStreamReader reader = new InputStreamReader(new GZIPInputStream(input, 16384),
+            CRC32 checksum = new CRC32();
+            try (InputStreamReader reader = new InputStreamReader(
+                    new CheckedInputStream(new GZIPInputStream(input, 16384), checksum),
                     StandardCharsets.UTF_8)) {
                 char[] buffer = new char[16384];
                 int n;
@@ -641,7 +754,8 @@ public final class TypingModel {
                 if (bucketEnd[bucket] == 0) bucketStart[bucket] = i;
                 bucketEnd[bucket] = i + 1;
             }
-            spelling = language.equals("en-US") ? new EnglishSpelling(this) : null;
+            spelling = english ? new EnglishSpelling(this) : null;
+            pairs = english ? EnglishPairs.load(assets, count, checksum.getValue()) : null;
         }
 
         private static int bucket(char a, char b) {
@@ -700,11 +814,15 @@ public final class TypingModel {
             return text.substring(pos, j);
         }
 
-        String[] after(String previous) {
-            if (previous == null || previous.isEmpty() || previous.length() > 30) return new String[0];
+        int indexOf(String previous) {
+            if (previous == null || previous.isEmpty() || previous.length() > 30) return -1;
             String word = fold(previous);
             int index = lowerBound(word);
-            if (!matches(index, word)) return new String[0];
+            return matches(index, word) ? index : -1;
+        }
+
+        String[] after(int index) {
+            if (index < 0) return new String[0];
             String line = text.substring(offsets[index], text.indexOf('\n', offsets[index]));
             String[] fields = line.split("\t");
             return fields.length == 4 ? fields[3].split(" ") : new String[0];
@@ -787,8 +905,8 @@ public final class TypingModel {
         private static final int FAR = 4 * EDIT;
 
         void suggest(String key, String[] next, Ranking ranking) {
-            int limit = key.length() >= 8 ? 3 : 2;
-            boolean noStrongAlternative = ranking.size == 0 || ranking.scores[0] < 45 && ranking.boundary.bestScore < 35;
+            int limit = key.length() >= 7 ? 3 : 2;
+            boolean noStrongAlternative = ranking.size == 0 || ranking.scores[0] < 55 && ranking.boundary.bestScore < 45;
             int count = signatures(key, 0);
             int typedLetters = letterMask(key, 0, key.length());
             if (++searchId == 0) {
@@ -805,17 +923,26 @@ public final class TypingModel {
                     int length = words.length(row);
                     if (Math.abs(key.length() - length) > limit) continue;
                     int weight = words.weight(row);
-                    if (!ranking.accepts(weight - 44 + (next.length == 0 && ranking.context == null ? 0 : 32))) continue;
+                    if (!ranking.accepts(weight - 36 + (next.length == 0 && ranking.context == null ? 0 : 32))) continue;
                     int cost = editCost(key, row, length, limit);
                     int edits = cost / EDIT;
                     if (edits < 2 || edits > limit) continue;
                     int penalty = cost % EDIT;
                     String display = words.display(row);
-                    int score = weight - penalty + ranking.contextBonus(display, next);
+                    int score = weight - penalty + Math.max(ranking.contextBonus(display, next),
+                            words.pairs.bonus(ranking.previous, row) / 2);
+                    if (!ranking.initial && Character.isUpperCase(display.charAt(0))) score -= 16;
                     boolean anchored = key.charAt(0) == display.charAt(0)
                             && key.charAt(key.length() - 1) == display.charAt(display.length() - 1);
-                    boolean correct = noStrongAlternative && key.length() >= 7 && weight >= 108 && anchored
-                            && edits == 2 && penalty <= 128 && !Character.isUpperCase(display.charAt(0));
+                    // A longer, well-separated match can survive a mistap at
+                    // either end. A third error still needs both ends intact.
+                    boolean strongEnds = anchored && weight >= 108 && penalty <= 128;
+                    boolean longMatch = length >= 7 && weight >= 91 && penalty <= 119
+                            && (anchored || penalty <= 104 && (key.charAt(0) == display.charAt(0)
+                            || key.regionMatches(key.length() - 2, display, length - 2, 2)));
+                    boolean correct = noStrongAlternative && !Character.isUpperCase(display.charAt(0))
+                            && (edits == 2 && key.length() >= 7 && (strongEnds || longMatch)
+                            || edits == 3 && anchored && weight >= 105 && key.length() >= 10 && penalty < 120);
                     ranking.offer(display, score, correct, false, 28);
                 }
             }
@@ -832,10 +959,10 @@ public final class TypingModel {
                 if (last < length) current[last + 1] = FAR;
                 int best = FAR;
                 char typed = key.charAt(i - 1);
-                int deletion = EDIT + (i > 1 && typed == key.charAt(i - 2) ? 22 : 60);
+                int deletion = EDIT + (i > 1 && typed == key.charAt(i - 2) ? 18 : 60);
                 for (int j = first; j <= last; j++) {
                     char actual = words.text.charAt(offset + j - 1);
-                    int insertion = EDIT + (j > 1 && actual == words.text.charAt(offset + j - 2) ? 22 : 60);
+                    int insertion = EDIT + (j > 1 && actual == words.text.charAt(offset + j - 2) ? 22 : 46);
                     int cost = Math.min(previous[j] + deletion, current[j - 1] + insertion);
                     int substitution = typed == actual ? 0 : EDIT + (words.keyboard.near(typed, actual) ? 37 : 83);
                     cost = Math.min(cost, previous[j - 1] + substitution);

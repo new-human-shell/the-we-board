@@ -186,6 +186,33 @@ def build(counts, frequencies):
     return rows
 
 
+def add_messages(rows, words):
+    """Apply short, original messaging cues after training, before evaluation."""
+    seen = set()
+    for line in (ROOT / "words/english-messages.tsv").read_text(encoding="ascii").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        contexts, entries = line.split("\t")
+        choices = entries.split()
+        if not choices or len(set(choices)) != len(choices) or set(choices) - words.keys():
+            raise ValueError("Invalid message completions: " + entries)
+        for key in contexts.split("|"):
+            if (key in seen or not re.fullmatch("[a-z']+ [a-z']+", key)
+                    or set(key.split()) - words.keys() or key.split()[1] in choices):
+                raise ValueError("Invalid message context: " + key)
+            seen.add(key)
+            # Keep learned strengths, including the one-word backoff where there
+            # was no exact row. New choices have modest bonuses, below the minimum
+            # phrase evidence needed to change a correctly spelled word.
+            prior = rows.get(key, rows.get(key.split()[1], {}))
+            # Mix learned alternatives into the expanded list; dict insertion
+            # order keeps the earlier rank when both sources predict a word.
+            others = [w for w in prior if w not in choices[:4]]
+            order = choices[:4] + others[:2] + choices[4:] + others[2:]
+            rows[key] = {w: prior.get(w, (None, 11 if i < 2 else 7))
+                         for i, w in enumerate(order)}
+
+
 def evaluate(held, rows, baseline):
     for name, events in zip(("written", "telephone"), held):
         trials = Counter()
@@ -221,6 +248,7 @@ def main():
     words, baseline = dictionary()
     counts, frequencies, held = collect(options.archive, words, options.evaluate)
     rows = build(counts, frequencies)
+    add_messages(rows, words)
     dest = ASSETS / "english-context.tsv"
     with dest.open("w", encoding="ascii", newline="\n") as out:
         for context, options_for_word in sorted(rows.items()):

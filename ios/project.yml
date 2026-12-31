@@ -52,6 +52,8 @@ targets:
       - Shared
       - path: ../app/src/main/assets/typing/en-US.tsv.gzip
         buildPhase: resources
+      - path: ../app/src/main/assets/typing/english-pairs.bin.gzip
+        buildPhase: resources
       - path: ../app/src/main/assets/typing/english-context.tsv
         buildPhase: resources
       - path: ../app/src/main/assets/licenses/typing.md

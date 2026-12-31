@@ -28,6 +28,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -107,6 +108,24 @@ public final class DictionaryRepository {
     }
 
     public synchronized List<Entry> snapshot() { return entries; }
+
+    /** Only bundled Hangul readings with no competing personal or other-script trigger. */
+    public synchronized Set<String> bundledHangulReadings() {
+        if (builtInRows == null) return Collections.emptySet();
+        var hangul = SuggestionLanguages.column(SuggestionLanguages.Output.HANGUL);
+        Set<String> readings = new HashSet<>();
+        for (int i = builtInRows.nextSetBit(0); i >= 0; i = builtInRows.nextSetBit(i + 1)) {
+            Entry entry = entries.get(i);
+            if (entry.languagePairs.intersects(hangul)) readings.add(entry.trigger.toLowerCase(Locale.ROOT));
+        }
+        for (int i = 0; i < entries.size(); i++) {
+            Entry entry = entries.get(i);
+            if (!builtInRows.get(i) || entry.languagePairs.empty() || !hangul.contains(entry.languagePairs))
+                readings.remove(entry.trigger.toLowerCase(Locale.ROOT));
+        }
+        return Collections.unmodifiableSet(readings);
+    }
+
     public synchronized long version() { return version; }
     public synchronized String loadError() { return loadError; }
     public synchronized String text() { return DictionaryParser.export(entries); }

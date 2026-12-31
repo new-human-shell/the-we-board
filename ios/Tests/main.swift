@@ -211,7 +211,9 @@ precondition(SigningGroup.identifier(in: [:], profile: signedProfile) == nil)
 print("Personal-signing shared keyboard group checks passed.")
 
 // Exercise the packaged lexicon even when UITextChecker supplies no guesses for an unknown spelling.
-let english = EnglishTyping(tsv: try String(contentsOfFile: CommandLine.arguments[1], encoding: .utf8))
+let enSource = try String(contentsOfFile: CommandLine.arguments[1], encoding: .utf8)
+let pairData = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[3]))
+let english = EnglishTyping(tsv: enSource, pairData: pairData)
 let errors = try String(contentsOfFile: "../tests/english-thumb-errors.tsv", encoding: .utf8)
 var exactCount = 0, topTwoCount = 0, wrongAutomatic = 0, sampleCount = 0
 for line in errors.split(whereSeparator: \.isNewline) where !line.hasPrefix("#") {
@@ -274,3 +276,45 @@ for literal in ["theatre", "colour", "fuck", "shit"] {
     let ranked = english.matches(literal, known: false, guesses: ["other"], context: predicted)
     precondition(!ranked.automatic, literal)
 }
+
+// Header, source checksum and record count must all agree before row IDs are safe.
+let lines = enSource.split(separator: "\n")
+let phrases = EnglishPairs(data: pairData, lexicon: enSource, lines: lines)!
+let morning = UInt32(lines.firstIndex { $0.hasPrefix("morning\t") }!)
+precondition(EnglishPairs.bonus(phrases.after("Good")!, word: morning) > 0)
+precondition(EnglishPairs(data: pairData, lexicon: enSource + " ", lines: lines) == nil)
+precondition(EnglishPairs(data: Data(pairData.dropLast(4)), lexicon: enSource, lines: lines) == nil)
+precondition(EnglishPairs(data: Data(), lexicon: "", lines: []) == nil)
+
+func commitment(_ word: String, known: Bool = false, native: [String] = []) -> String? {
+    let result = english.matches(word, known: known, guesses: native, model: context)
+    guard result.automatic, let replacement = Typing.replacement(for: word, guesses: result.guesses),
+          index.allowsCorrection(of: word, to: replacement) else { return nil }
+    return replacement
+}
+for (input, expected) in [("dont", "don't"), ("Im", "I'm"), ("ive", "I've"), ("youre", "you're"),
+                          ("didnt", "didn't"), ("Teh", "The"), ("thsnks", "thanks"), ("togther", "together"),
+                          ("goodmorning", "good morning"), ("Thankyou", "Thank you"), ("letme", "let me")] {
+    precondition(commitment(input) == expected, input)
+}
+for valid in ["its", "ill", "were", "well", "shell", "lets", "ID", "IM", "youRe", "WeBoard", "anyway", "already"] {
+    precondition(commitment(valid) == nil, valid)
+}
+precondition(commitment("dont", known: true) == nil)
+precondition(index.matches("im").contains("임") && index.matches("thankyou").contains("고마워"))
+precondition(!index.allowsCorrection(of: "girl", to: "girls"))
+precondition(Typing.replacement(for: "helthere", guesses: ["hello there"]) == nil)
+for (abbr, expansion) in [("pls", "please"), ("omw", "on my way"), ("lmk", "let me know"), ("brb", "be right back")] {
+    let result = english.matches(abbr, known: false, guesses: ["other"])
+    precondition(!result.automatic && result.guesses.first == expansion, abbr)
+}
+for (a, b, prefix, expected) in [
+    ("", "good", "m", "morning"), ("", "coffee", "sh", "shop"), ("", "San", "fr", "Francisco"),
+    ("on", "my", "w", "way"), ("I", "don't", "kon", "know"), ("see", "you", "tmo", "tomorrow"),
+    ("", "", "keyba", "keyboard"), ("", "", "messga", "message")
+] {
+    let next = english.predictions(after: b, context: context.after(a,b))
+    let choices = english.completions([prefix + "z"], for: prefix, context: next, previous: b)
+    precondition(choices.prefix(2).contains(expected), "\(a) \(b) \(prefix): \(choices)")
+}
+print("English pair ranking, tap-only expansions, run-together words and contraction checks passed.")
