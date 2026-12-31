@@ -420,12 +420,27 @@ public class CompositionTest {
         assertEquals("king woman ", text());
     }
 
+    @Test public void hangulBlocksChainAndDisabledReadingsCannotCommitStaleTaps() throws Exception {
+        type("han");
+        Candidate han = candidates().stream().filter(c -> c.output.equals("한")).findFirst().orElseThrow();
+        var pair = SuggestionLanguages.pair(Input.KOREAN, Output.HANGUL);
+        preferences.toggleLanguagePairs(pair);
+        ime.onCandidate(han);
+        assertEquals("han", text());
+        assertTrue(candidates().stream().noneMatch(c -> c.output.equals("한")));
+        preferences.toggleLanguagePairs(pair);
+        ime.onCandidate(candidates().stream().filter(c -> c.output.equals("한")).findFirst().orElseThrow());
+        type("geul");
+        ime.onCandidate(candidates().stream().filter(c -> c.output.equals("글")).findFirst().orElseThrow());
+        assertEquals("한글", text());
+    }
+
     @Test public void liveLanguageSettingsAffectTapsAndSpaceAcceptance() throws Exception {
         type("ren");
         List<Candidate> found = candidates();
         assertEquals("人", found.stream().filter(c -> !c.word).findFirst().orElseThrow().output);
         assertTrue(found.stream().noneMatch(candidate -> candidate.output.equals("𒈗")));
-        long cuneiform = SuggestionLanguages.pair(Input.PINYIN, Output.CUNEIFORM);
+        var cuneiform = SuggestionLanguages.pair(Input.PINYIN, Output.CUNEIFORM);
         preferences.toggleLanguagePairs(cuneiform);
         Candidate king = candidates().stream().filter(candidate -> candidate.output.equals("𒈗"))
                 .findFirst().orElseThrow();

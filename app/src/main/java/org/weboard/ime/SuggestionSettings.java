@@ -15,6 +15,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import org.weboard.core.SuggestionLanguages;
+import org.weboard.core.SuggestionLanguages.Pairs;
 import org.weboard.core.SuggestionLanguages.Input;
 import org.weboard.core.SuggestionLanguages.Output;
 import org.weboard.ime.data.ImePreferences;
@@ -43,6 +44,12 @@ final class SuggestionSettings {
         addShortcut(han, SuggestionLanguages.column(Output.HANZI), "ASCII to Hanzi", rowHeight);
         addShortcut(han, SuggestionLanguages.column(Output.KANJI), "ASCII to Kanji", rowHeight);
         card.addView(han);
+
+        LinearLayout korean = views.row();
+        addShortcut(korean, SuggestionLanguages.column(Output.HANGUL), "ASCII to Hangul", rowHeight);
+        addShortcut(korean, SuggestionLanguages.pair(Input.KOREAN, Output.HANGUL), "Korean readings", rowHeight);
+        card.addView(korean);
+        views.addParagraph(card, "Try g → ㄱ, ga → 가, han → 한 or hangul → 한글. Open the arrow above the keys for all matches.");
 
         LinearLayout cuneiform = views.row();
         addShortcut(cuneiform, SuggestionLanguages.row(Input.BOOK_SUMERIAN), inputName(Input.BOOK_SUMERIAN), rowHeight);
@@ -93,18 +100,18 @@ final class SuggestionSettings {
         refresh();
     }
 
-    private void addToggle(LinearLayout parent, long group, String label, String description,
+    private void addToggle(LinearLayout parent, Pairs group, String label, String description,
                            int width, int height, boolean header) {
         addToggle(parent, group, label, description, header,
                 new LinearLayout.LayoutParams(width - views.dp(4), height - views.dp(4)));
     }
 
-    private void addShortcut(LinearLayout parent, long group, String label, int height) {
+    private void addShortcut(LinearLayout parent, Pairs group, String label, int height) {
         addToggle(parent, group, label, label, false,
                 new LinearLayout.LayoutParams(0, height - views.dp(4), 1));
     }
 
-    private void addToggle(LinearLayout parent, long group, String label, String description,
+    private void addToggle(LinearLayout parent, Pairs group, String label, String description,
                            boolean header, LinearLayout.LayoutParams params) {
         LanguageToggle toggle = new LanguageToggle(group, label, description, header);
         toggle.setOnClickListener(view -> {
@@ -117,7 +124,7 @@ final class SuggestionSettings {
     }
 
     private void refresh() {
-        long disabled = preferences.disabledLanguagePairs();
+        Pairs disabled = preferences.disabledLanguagePairs();
         for (LanguageToggle toggle : toggles) toggle.bind(disabled);
     }
 
@@ -130,6 +137,7 @@ final class SuggestionSettings {
             case EGYPTIAN -> "Egyptian";
             case PROTO_SINAITIC -> "Proto-Sinaitic";
             case PALEO_HEBREW -> "Paleo-Hebrew";
+            case KOREAN -> "Korean";
             case BOOK_SUMERIAN -> "A Taste of Cun readings";
         };
     }
@@ -142,18 +150,19 @@ final class SuggestionSettings {
             case PALEO_HEBREW -> "Paleo-Hebrew";
             case HANZI -> "Hanzi";
             case KANJI -> "Kanji";
+            case HANGUL -> "Hangul";
             case OTHER -> "Other";
         };
     }
 
     @SuppressLint("ViewConstructor")
     private final class LanguageToggle extends CheckBox {
-        private final long group;
+        private final Pairs group;
         private final String label;
         private final String description;
         private final boolean header;
 
-        LanguageToggle(long group, String label, String description, boolean header) {
+        LanguageToggle(Pairs group, String label, String description, boolean header) {
             super(SuggestionSettings.this.context);
             this.group = group;
             this.label = label;
@@ -167,9 +176,9 @@ final class SuggestionSettings {
             setFocusable(true);
         }
 
-        void bind(long disabled) {
-            boolean on = (disabled & group) == 0;
-            boolean mixed = !on && (disabled & group) != group;
+        void bind(Pairs disabled) {
+            boolean on = !disabled.intersects(group);
+            boolean mixed = !on && !disabled.contains(group);
             String mark = on ? "✓" : mixed ? "−" : "○";
             setChecked(on);
             setText(label.isEmpty() ? mark : header ? label + "\n" + mark : mark + "  " + label);

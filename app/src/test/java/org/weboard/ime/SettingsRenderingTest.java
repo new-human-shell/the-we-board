@@ -18,6 +18,7 @@ import android.widget.EditText;
 import android.widget.TextView;
 
 import org.weboard.core.SuggestionLanguages;
+import org.weboard.core.SuggestionLanguages.Pairs;
 import org.weboard.core.SuggestionLanguages.Input;
 import org.weboard.core.SuggestionLanguages.Output;
 import org.weboard.ime.data.ImePreferences;
@@ -214,7 +215,7 @@ public class SettingsRenderingTest {
             ImePreferences prefs = new ImePreferences(activity);
             assertEquals(SuggestionLanguages.OTHER_CUNEIFORM_READINGS, prefs.disabledLanguagePairs());
             assertTrue(findToggle(root, "Other cuneiform readings").performClick());
-            assertEquals(0L, prefs.disabledLanguagePairs());
+            assertEquals(Pairs.NONE, prefs.disabledLanguagePairs());
             assertTrue(cell.isChecked() && row.isChecked() && column.isChecked());
             assertTrue(cell.performClick());
             assertFalse(cell.isChecked());
@@ -228,8 +229,36 @@ public class SettingsRenderingTest {
             assertTrue(column.performClick());
             assertTrue(cell.isChecked());
             assertTrue(column.performClick());
-            long expected = SuggestionLanguages.row(Input.PINYIN) | SuggestionLanguages.column(Output.CUNEIFORM);
+            var expected = SuggestionLanguages.row(Input.PINYIN).or(SuggestionLanguages.column(Output.CUNEIFORM));
             assertEquals(expected, new ImePreferences(activity).disabledLanguagePairs());
+        }
+    }
+
+    @Test public void hangulGridKeepsExistingPreferencesAndBookReadingsIndependent() throws Exception {
+        try (ActivityController<SettingsActivity> controller = start("light")) {
+            SettingsActivity activity = controller.get();
+            settle(activity);
+            ImePreferences prefs = new ImePreferences(activity);
+            long oldBits = (1L << 11) | (1L << 49); // Pinyin to Hanzi and book readings
+            prefs.shared().edit().putLong(ImePreferences.DISABLED_LANGUAGE_PAIRS, oldBits).commit();
+            View root = content(activity);
+            openSection(root, "We Board");
+            openSection(root, "Suggestion languages");
+            CheckBox cell = findToggle(root, "Korean to Hangul");
+            CheckBox column = findToggle(root, "All suggestions in Hangul");
+            CheckBox row = findToggle(root, "All suggestions from Korean");
+            assertFalse(findToggle(root, "Mandarin Pinyin to Hanzi").isChecked());
+            assertFalse(findToggle(root, "A Taste of Cun readings").isChecked());
+            assertTrue(cell.isChecked() && column.isChecked());
+            assertTrue(cell.performClick());
+            assertEquals("Partly enabled", column.getStateDescription());
+            assertTrue(row.performClick());
+            assertTrue(cell.isChecked() && row.isChecked());
+            assertTrue(column.performClick());
+            assertFalse(cell.isChecked());
+            assertFalse(findToggle(root, "English to Hangul").isChecked());
+            assertEquals(oldBits, new ImePreferences(activity).disabledLanguagePairs().legacy());
+            assertTrue(findToggle(root, "Proto-Sinaitic to Proto-Sinaitic").isChecked());
         }
     }
 
@@ -254,13 +283,13 @@ public class SettingsRenderingTest {
             assertTrue(book.performClick());
             assertFalse(book.isChecked());
             assertTrue(findToggle(root, "English to Cuneiform").isChecked());
-            long disabled = SuggestionLanguages.column(Output.HANZI)
-                    | SuggestionLanguages.row(Input.BOOK_SUMERIAN)
-                    | SuggestionLanguages.OTHER_CUNEIFORM_READINGS;
+            var disabled = SuggestionLanguages.column(Output.HANZI)
+                    .or(SuggestionLanguages.row(Input.BOOK_SUMERIAN))
+                    .or(SuggestionLanguages.OTHER_CUNEIFORM_READINGS);
             ImePreferences prefs = new ImePreferences(activity);
             assertEquals(disabled, prefs.disabledLanguagePairs());
-            prefs.shared().edit().putLong(ImePreferences.DISABLED_LANGUAGE_PAIRS, 0).commit();
-            assertEquals(0L, new ImePreferences(activity).disabledLanguagePairs());
+            prefs.shared().edit().putLong(ImePreferences.DISABLED_LANGUAGE_PAIRS, 0).putLong(ImePreferences.EXTRA_PAIRS, 0).commit();
+            assertEquals(Pairs.NONE, new ImePreferences(activity).disabledLanguagePairs());
         }
     }
 

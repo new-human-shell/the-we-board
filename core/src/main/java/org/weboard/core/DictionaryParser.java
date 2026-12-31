@@ -1,5 +1,7 @@
 package org.weboard.core;
 
+import org.weboard.core.SuggestionLanguages.Pairs;
+
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.Reader;
@@ -69,7 +71,7 @@ public final class DictionaryParser {
             String output = unescape(TextFormat.trim(commentAt >= 0 ? tail.substring(0, commentAt) : tail));
             String comment = commentAt >= 0 ? tail.substring(commentAt + 1) : "";
             try {
-                long languagePairs = 0;
+                Pairs languagePairs = Pairs.NONE;
                 if (tagged && comment.startsWith("@")) {
                     int end = firstWhitespace(comment);
                     languagePairs = SuggestionLanguages.parse(comment.substring(1, end < 0 ? comment.length() : end));
@@ -92,7 +94,7 @@ public final class DictionaryParser {
         boolean tagged = false;
         for (Entry entry : entries) {
             text.append(escape(entry.trigger)).append('\t').append(escape(entry.output));
-            if (entry.languagePairs != SuggestionLanguages.infer(entry.trigger, entry.output)) {
+            if (!entry.languagePairs.equals(SuggestionLanguages.infer(entry.trigger, entry.output))) {
                 text.append("\t#@").append(SuggestionLanguages.format(entry.languagePairs));
                 if (!entry.comment.isEmpty()) text.append(' ').append(entry.comment);
                 tagged = true;

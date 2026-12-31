@@ -147,7 +147,20 @@ The tools button returns when you finish the word. All the sections below are un
 
 ## Suggestion languages
 
-In **Suggestion languages**, use **ASCII to Hanzi** and **ASCII to Kanji** to switch an entire output script on or off. The grid also lets you toggle individual pairs or tap a row or column label to toggle a group. A partially enabled group turns fully on when tapped.
+In **Suggestion languages**, use **ASCII to Hanzi**, **ASCII to Kanji** or **ASCII to Hangul** to switch an entire output script on or off. The grid also lets you toggle individual pairs or tap a row or column label to toggle a group. A partially enabled group turns fully on when tapped.
+
+Use **Korean → Hangul** for romanized letters and syllables on English (US).
+Try `g` → ㄱ, `a` → ㅏ or 아, `ga` → 가, `han` → 한, `geul` → 글,
+`hangul` → 한글 or `annyeong` → 안녕. Open the chevron to see every match.
+The offline list covers 40 consonants and vowels, all 399 open syllables,
+common final consonants and a small everyday vocabulary. Use **English → Hangul**
+for `water` → 물 and **Korean → Hanzi** for `mul` → 水. For unrestricted typing,
+the Korean two-set layout remains available under Languages.
+
+The update adds the supplement once to active built-in dictionaries. It preserves
+personal mappings and leaves replacement dictionaries alone. To restore built-ins
+manually, use **We Board → Dictionary**. Run `python3 scripts/build-hangul.py --check`
+to verify the shared Hangul asset without the book sources.
 
 English → Cuneiform and **A Taste of Cun readings** start enabled. Use **Other cuneiform readings** to enable additional romanized shortcuts, including `ren` → 𒈗. Existing suggestion settings are preserved when the app updates.
 

@@ -28,6 +28,7 @@ import android.widget.Toast;
 import org.weboard.core.Candidate;
 import org.weboard.core.CandidateEngine;
 import org.weboard.core.Entry;
+import org.weboard.core.SuggestionLanguages.Pairs;
 import org.weboard.ime.data.DictionaryRepository;
 import org.weboard.ime.data.ImePreferences;
 import org.weboard.ime.data.KeyboardTools;
@@ -119,7 +120,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
     private long lastSpaceTap = -1;
     private List<Candidate> candidates = Collections.emptyList();
     private String candidatesFor = "";
-    private long candidateLanguageFilter;
+    private Pairs candidateLanguageFilter = Pairs.NONE;
     private KeyboardPanel panel;
     private FloatingKeyboard floating;
     private final MediaPicker mediaPicker = new MediaPicker();
@@ -192,7 +193,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
             contextRevision++;
             olderWord = previousWord = "";
         }
-        if (!ImePreferences.DISABLED_LANGUAGE_PAIRS.equals(key)) {
+        if (!ImePreferences.DISABLED_LANGUAGE_PAIRS.equals(key) && !ImePreferences.EXTRA_PAIRS.equals(key)) {
             if (panel != null) panel.reloadPreferences();
             updateNavigationBar();
         }
@@ -660,7 +661,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
             }
             if (dictionary()) {
                 boolean caseSensitive = preferences.caseSensitive();
-                long disabled = preferences.disabledLanguagePairs();
+                Pairs disabled = preferences.disabledLanguagePairs();
                 if (engine.hasPrefix(composing + " ", caseSensitive, disabled)) {
                     // A phrase can stay open while English next-word suggestions continue.
                     if (!caseSensitive && "i".contentEquals(composing) && canCorrect()) composing.setCharAt(0, 'I');
@@ -746,7 +747,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         if (dictionary()) {
             String reading = composing.toString();
             boolean matchCase = preferences.caseSensitive();
-            long disabled = preferences.disabledLanguagePairs();
+            Pairs disabled = preferences.disabledLanguagePairs();
             if (engine.bestExact(reading, matchCase, null, disabled) != null
                     || reading.indexOf(' ') >= 0 && engine.bestExact(lastWord(reading), matchCase, null, disabled) != null)
                 return null;
@@ -827,7 +828,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
     @Override public void onCandidate(Candidate candidate) {
         if (candidate == null || sensitive || numeric || rawMode
                 || !candidatesFor.contentEquals(composing)
-                || candidateLanguageFilter != preferences.disabledLanguagePairs()) return;
+                || !candidateLanguageFilter.equals(preferences.disabledLanguagePairs())) return;
         boolean offered = false;
         for (Candidate available : candidates) {
             if (available == candidate || available.word == candidate.word && available.emoji == candidate.emoji
@@ -936,7 +937,7 @@ public class WeboardService extends InputMethodService implements KeyboardPanel.
         final CandidateEngine currentEngine = engine;
         final boolean prefixes = preferences.prefixMatching();
         final boolean caseSensitive = preferences.caseSensitive();
-        final long disabled = preferences.disabledLanguagePairs();
+        final Pairs disabled = preferences.disabledLanguagePairs();
         final DictionaryRepository ranking = dictionary && mayRankByUsage() ? repository : null;
         pendingLookup = worker.submit(() -> {
             Map<String, Integer> usage = ranking == null ? null : ranking.usageSnapshot();

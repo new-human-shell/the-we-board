@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.content.res.Configuration;
 
 import org.weboard.core.SuggestionLanguages;
+import org.weboard.core.SuggestionLanguages.Pairs;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -15,6 +16,7 @@ import java.util.Map;
 /** One preference contract shared by the keyboard and its settings activity. */
 public final class ImePreferences {
     public static final String DISABLED_LANGUAGE_PAIRS = "disabled_language_pairs";
+    public static final String EXTRA_PAIRS = "disabled_language_pairs_extra";
     public static final String HAPTICS = "haptics";
     public static final String HAPTIC_INTENSITY = "haptic_intensity";
     public static final String ENABLED_LAYOUTS = "enabled_layouts";
@@ -155,13 +157,16 @@ public final class ImePreferences {
     public boolean incognito() { return bool("incognito", false); }
     public String oneHanded() { return string("one_handed", "off"); }
 
-    public long disabledLanguagePairs() {
-        return preferences.getLong(DISABLED_LANGUAGE_PAIRS, SuggestionLanguages.OTHER_CUNEIFORM_READINGS);
+    public Pairs disabledLanguagePairs() {
+        Pairs defaults = SuggestionLanguages.OTHER_CUNEIFORM_READINGS;
+        return new Pairs(preferences.getLong(DISABLED_LANGUAGE_PAIRS, defaults.legacy()),
+                preferences.getLong(EXTRA_PAIRS, defaults.extra()));
     }
 
-    public void toggleLanguagePairs(long group) {
-        long disabled = disabledLanguagePairs();
-        long updated = (disabled & group) == 0 ? disabled | group : disabled & ~group;
-        preferences.edit().putLong(DISABLED_LANGUAGE_PAIRS, updated).apply();
+    public void toggleLanguagePairs(Pairs group) {
+        Pairs disabled = disabledLanguagePairs();
+        Pairs updated = disabled.intersects(group) ? disabled.minus(group) : disabled.or(group);
+        preferences.edit().putLong(DISABLED_LANGUAGE_PAIRS, updated.legacy())
+                .putLong(EXTRA_PAIRS, updated.extra()).apply();
     }
 }

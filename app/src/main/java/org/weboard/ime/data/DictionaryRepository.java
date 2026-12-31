@@ -8,6 +8,7 @@ import android.util.AtomicFile;
 import org.weboard.core.Candidate;
 import org.weboard.core.DictionaryParser;
 import org.weboard.core.Entry;
+import org.weboard.core.SuggestionLanguages;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -36,6 +37,7 @@ public final class DictionaryRepository {
     private static final String DICTIONARY = "dictionary.txt";
     // Private trailer, written in the same atomic transaction as its rows. Never
     // included in exports or interpreted as ownership when importing user files.
+    private static final String HANGUL_INSTALLED = "# weboard hangul v1\n";
     private static final String BUILT_IN_ROWS = "# weboard built-in rows ";
     // One bit per row (at least four UTF-8 bytes each), encoded as Base64.
     private static final int MAX_SAVED_BYTES = MAX_IMPORT_BYTES + 1024 * 1024;
@@ -85,6 +87,15 @@ public final class DictionaryRepository {
                     if (builtInRows.length() > entries.size()) throw new IOException("Invalid built-in word index.");
                 } else if (isPreviousDefault(saved)) {
                     seedBuiltIns();
+                    return;
+                }
+                // Add just the supplement once to active installations. Removed built-ins,
+                // user replacements and personal copies of individual rows stay untouched.
+                if (trailer >= 0 && !builtInRows.isEmpty() && !saved.contains("\n" + HANGUL_INSTALLED)) {
+                    List<Entry> updated = new ArrayList<>(entries);
+                    BitSet rows = (BitSet) builtInRows.clone();
+                    insertHangul(updated, rows);
+                    commit(updated, rows);
                 }
             } else {
                 seedBuiltIns();
@@ -205,8 +216,34 @@ public final class DictionaryRepository {
 
     private List<Entry> builtInEntries() throws IOException {
         try (InputStream input = assets.open(DICTIONARY)) {
-            return parseEntries(readUtf8(input), "The built-in words could not be read.");
+            List<Entry> bundled = new ArrayList<>(parseEntries(readUtf8(input), "The built-in words could not be read."));
+            BitSet rows = new BitSet();
+            rows.set(0, bundled.size());
+            insertHangul(bundled, rows);
+            return bundled;
         }
+    }
+
+    private void insertHangul(List<Entry> target, BitSet rows) throws IOException {
+        List<Entry> supplement;
+        try (InputStream input = assets.open("hangul.txt")) {
+            supplement = parseEntries(readUtf8(input), "The Hangul suggestions could not be read.");
+        }
+        Set<String> keys = new HashSet<>();
+        var romaji = SuggestionLanguages.pair(SuggestionLanguages.Input.ROMAJI, SuggestionLanguages.Output.KANJI);
+        int at = target.size();
+        for (int i = 0; i < target.size(); i++) {
+            Entry entry = target.get(i);
+            keys.add(entry.identity());
+            // Retain the letter-family order, before the long Pinyin and Rōmaji lists.
+            if (at == target.size() && rows.get(i) && entry.languagePairs.intersects(romaji)) at = i;
+        }
+        List<Entry> additions = new ArrayList<>();
+        for (Entry entry : supplement) if (keys.add(entry.identity())) additions.add(entry);
+        int count = additions.size();
+        for (int i = target.size() - 1; i >= at; i--) rows.set(i + count, rows.get(i));
+        rows.set(at, at + count);
+        target.addAll(at, additions);
     }
 
     private static boolean isPreviousDefault(String saved) {
@@ -270,7 +307,7 @@ public final class DictionaryRepository {
     private void save(List<Entry> changed, BitSet rows) throws IOException {
         byte[] bytes = DictionaryParser.export(changed).getBytes(StandardCharsets.UTF_8);
         if (bytes.length > MAX_IMPORT_BYTES) throw new IOException("The dictionary exceeds the 16 MiB limit.");
-        String trailer = BUILT_IN_ROWS + Base64.getEncoder().encodeToString(rows.toByteArray()) + "\n";
+        String trailer = HANGUL_INSTALLED + BUILT_IN_ROWS + Base64.getEncoder().encodeToString(rows.toByteArray()) + "\n";
         FileOutputStream output = null;
         try {
             output = file.startWrite();

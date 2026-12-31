@@ -758,7 +758,7 @@ public final class SettingsActivity extends Activity {
         content.addView(format, views.cardParams());
         views.section(content, "Built-in words");
         LinearLayout defaults = views.card();
-        views.addParagraph(defaults, "Cuneiform, Egyptian hieroglyphs, Proto-Sinaitic mnemonics, Paleo-Hebrew letters, Hanzi and Kanji components, and other alphabet families.");
+        views.addParagraph(defaults, "Cuneiform, Egyptian hieroglyphs, Proto-Sinaitic mnemonics, Paleo-Hebrew letters, Hangul letters and syllables, Hanzi and Kanji components, and other alphabet families.");
         defaults.addView(views.button("Add built-in words", this::addBuiltInWords));
         defaults.addView(views.button("Uninstall built-in words", this::confirmRemoveBuiltInWords));
         views.addParagraph(defaults, dictionarySummary());

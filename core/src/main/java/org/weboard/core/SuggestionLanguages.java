@@ -5,51 +5,94 @@ import java.util.StringJoiner;
 
 /** Language pairs carried by dictionary entries and controlled by the settings grid. */
 public final class SuggestionLanguages {
+    // Append only. The original 7-column layout, including the book shortcut, is on disk.
     public enum Input {
-        ENGLISH, PINYIN, ROMAJI, SUMERIAN, EGYPTIAN, PROTO_SINAITIC, PALEO_HEBREW, BOOK_SUMERIAN
+        ENGLISH, PINYIN, ROMAJI, SUMERIAN, EGYPTIAN, PROTO_SINAITIC, PALEO_HEBREW, BOOK_SUMERIAN, KOREAN
     }
 
     public enum Output {
-        CUNEIFORM, EGYPTIAN, PROTO_SINAITIC, PALEO_HEBREW, HANZI, KANJI, OTHER
+        CUNEIFORM, EGYPTIAN, PROTO_SINAITIC, PALEO_HEBREW, HANZI, KANJI, OTHER, HANGUL
+    }
+
+    /** 8 x 8 visible cells plus book readings no longer fit in one long. */
+    public record Pairs(long legacy, long extra) {
+        public static final Pairs NONE = new Pairs(0, 0);
+
+        public boolean empty() { return (legacy | extra) == 0; }
+        public boolean intersects(Pairs other) {
+            return ((legacy & other.legacy) | (extra & other.extra)) != 0;
+        }
+        public boolean contains(Pairs other) {
+            return ((other.legacy & ~legacy) | (other.extra & ~extra)) == 0;
+        }
+        public Pairs or(Pairs other) {
+            return new Pairs(legacy | other.legacy, extra | other.extra);
+        }
+        public Pairs minus(Pairs other) {
+            return new Pairs(legacy & ~other.legacy, extra & ~other.extra);
+        }
     }
 
     private static final Input[] INPUTS = Input.values();
     private static final Output[] OUTPUTS = Output.values();
-    private static final long ALL_PAIRS = supportedPairs();
-    public static final long OTHER_CUNEIFORM_READINGS = column(Output.CUNEIFORM)
-            & ~pair(Input.ENGLISH, Output.CUNEIFORM)
-            & ~pair(Input.BOOK_SUMERIAN, Output.CUNEIFORM);
+    private static final Pairs[][] CELLS = buildCells();
+    private static final Pairs ALL_PAIRS = supportedPairs();
+    public static final Pairs OTHER_CUNEIFORM_READINGS = column(Output.CUNEIFORM)
+            .minus(pair(Input.ENGLISH, Output.CUNEIFORM))
+            .minus(pair(Input.BOOK_SUMERIAN, Output.CUNEIFORM));
 
     private SuggestionLanguages() { }
 
-    public static long pair(Input input, Output output) {
-        return 1L << (input.ordinal() * OUTPUTS.length + output.ordinal());
+    // Keep existing bits in place. Reserve the second word for additional rows and columns.
+    private static Pairs[][] buildCells() {
+        Pairs[][] cells = new Pairs[INPUTS.length][OUTPUTS.length];
+        for (Input input : INPUTS) {
+            for (Output output : OUTPUTS) {
+                int i = input.ordinal(), j = output.ordinal();
+                if (input == Input.BOOK_SUMERIAN && output != Output.CUNEIFORM) continue;
+                if (i < 8 && j < 7) cells[i][j] = new Pairs(1L << (i * 7 + j), 0);
+                else {
+                    // 0–7 for Hangul on existing inputs, 8–15 for Korean as input.
+                    int bit = i < 8 ? i : 8 + (i - 8) * 8 + j;
+                    if (bit >= Long.SIZE || j >= 8) throw new IllegalStateException("Extend the pair layout");
+                    cells[i][j] = new Pairs(0, 1L << bit);
+                }
+            }
+        }
+        return cells;
     }
 
-    public static long row(Input input) {
-        if (input == Input.BOOK_SUMERIAN) return pair(input, Output.CUNEIFORM);
-        return ((1L << OUTPUTS.length) - 1) << (input.ordinal() * OUTPUTS.length);
+    public static Pairs pair(Input input, Output output) {
+        Pairs pair = CELLS[input.ordinal()][output.ordinal()];
+        if (pair == null) throw new IllegalArgumentException("Unsupported input and output language pair.");
+        return pair;
     }
 
-    public static long column(Output output) {
-        long column = 0;
-        for (Input input : INPUTS) column |= row(input) & pair(input, output);
+    public static Pairs row(Input input) {
+        Pairs row = Pairs.NONE;
+        for (Pairs pair : CELLS[input.ordinal()]) if (pair != null) row = row.or(pair);
+        return row;
+    }
+
+    public static Pairs column(Output output) {
+        Pairs column = Pairs.NONE;
+        for (Pairs[] row : CELLS) if (row[output.ordinal()] != null) column = column.or(row[output.ordinal()]);
         return column;
     }
 
-    private static long supportedPairs() {
-        long pairs = 0;
-        for (Input input : INPUTS) pairs |= row(input);
+    private static Pairs supportedPairs() {
+        Pairs pairs = Pairs.NONE;
+        for (Input input : INPUTS) pairs = pairs.or(row(input));
         return pairs;
     }
 
-    static boolean offers(long pairs, long disabled) {
-        return pairs == 0 || (pairs & ~disabled) != 0;
+    static boolean offers(Pairs pairs, Pairs disabled) {
+        return pairs.empty() || !disabled.contains(pairs);
     }
 
-    static long infer(String trigger, String output) {
+    static Pairs infer(String trigger, String output) {
         for (int i = 0; i < trigger.length(); i++) {
-            if (trigger.charAt(i) > 0x7f) return 0;
+            if (trigger.charAt(i) > 0x7f) return Pairs.NONE;
         }
         boolean nonAscii = false;
         boolean han = false;
@@ -65,6 +108,8 @@ public final class SuggestionLanguages {
                 case HAN:
                     han = true;
                     break;
+                case HANGUL:
+                    return pair(Input.ENGLISH, Output.HANGUL);
                 case HIRAGANA:
                 case KATAKANA:
                     return pair(Input.ENGLISH, Output.KANJI);
@@ -73,24 +118,25 @@ public final class SuggestionLanguages {
             }
             i += Character.charCount(cp);
         }
-        if (han) return pair(Input.ENGLISH, Output.HANZI) | pair(Input.ENGLISH, Output.KANJI);
-        return nonAscii ? pair(Input.ENGLISH, Output.OTHER) : 0;
+        if (han) return pair(Input.ENGLISH, Output.HANZI).or(pair(Input.ENGLISH, Output.KANJI));
+        return nonAscii ? pair(Input.ENGLISH, Output.OTHER) : Pairs.NONE;
     }
 
-    static void validate(long pairs, long inferred) {
-        if ((pairs & ~ALL_PAIRS) != 0) {
+    static void validate(Pairs pairs, Pairs inferred) {
+        if (!ALL_PAIRS.contains(pairs)) {
             throw new IllegalArgumentException("Unsupported input and output language pair.");
         }
-        if (inferred == 0) {
+        if (inferred.empty()) {
             throw new IllegalArgumentException("Language pairs require an ASCII trigger and non-ASCII output.");
         }
     }
 
-    static String format(long pairs) {
+    static String format(Pairs pairs) {
         StringJoiner result = new StringJoiner(",");
         for (Input input : INPUTS) {
             for (Output output : OUTPUTS) {
-                if ((pairs & pair(input, output)) != 0) {
+                Pairs cell = CELLS[input.ordinal()][output.ordinal()];
+                if (cell != null && pairs.intersects(cell)) {
                     result.add(input.name().toLowerCase(Locale.ROOT) + ">" + output.name().toLowerCase(Locale.ROOT));
                 }
             }
@@ -98,13 +144,13 @@ public final class SuggestionLanguages {
         return result.toString();
     }
 
-    static long parse(String text) {
-        long pairs = 0;
+    static Pairs parse(String text) {
+        Pairs pairs = Pairs.NONE;
         for (String value : text.toUpperCase(Locale.ROOT).split(",", -1)) {
             String[] parts = value.split(">", -1);
             try {
                 if (parts.length == 2) {
-                    pairs |= pair(Input.valueOf(parts[0]), Output.valueOf(parts[1]));
+                    pairs = pairs.or(pair(Input.valueOf(parts[0]), Output.valueOf(parts[1])));
                     continue;
                 }
             } catch (IllegalArgumentException ignored) { }

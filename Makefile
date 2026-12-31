@@ -41,9 +41,11 @@ device-install: apk
 	$(ADB) install -r "$(apk)"
 
 dictionary:
+	$(PYTHON) scripts/build-hangul.py
 	PREFIX="$(PREFIX)" $(PYTHON) scripts/build-dictionary.py $(dictionary_sources)
 
 check-dictionary:
+	$(PYTHON) scripts/build-hangul.py --check
 	PREFIX="$(PREFIX)" $(PYTHON) scripts/build-dictionary.py $(dictionary_sources) --check
 
 test:

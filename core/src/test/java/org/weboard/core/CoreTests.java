@@ -27,6 +27,7 @@ public final class CoreTests {
         rankingAndAliases();
         independentLookups();
         languagePairsFilterBeforeRankingAndDeduplication();
+        hangulRoutes();
         noCandidateCap();
         immutableSnapshots();
         readerOwnership();
@@ -278,17 +279,17 @@ public final class CoreTests {
                 .entries.get(0).comment, "v1 notes retain their meaning");
 
         CandidateEngine engine = new CandidateEngine(parsed.entries);
-        long pinyinHanzi = SuggestionLanguages.pair(SuggestionLanguages.Input.PINYIN, SuggestionLanguages.Output.HANZI);
-        long pinyin = SuggestionLanguages.row(SuggestionLanguages.Input.PINYIN);
-        long proto = SuggestionLanguages.column(SuggestionLanguages.Output.PROTO_SINAITIC);
-        long egyptian = SuggestionLanguages.column(SuggestionLanguages.Output.EGYPTIAN);
+        var pinyinHanzi = SuggestionLanguages.pair(SuggestionLanguages.Input.PINYIN, SuggestionLanguages.Output.HANZI);
+        var pinyin = SuggestionLanguages.row(SuggestionLanguages.Input.PINYIN);
+        var proto = SuggestionLanguages.column(SuggestionLanguages.Output.PROTO_SINAITIC);
+        var egyptian = SuggestionLanguages.column(SuggestionLanguages.Output.EGYPTIAN);
         outputs(engine.lookup("ren", false, false, null), "人", "𒈗");
         outputs(engine.lookup("ren", false, false, null, pinyinHanzi), "𒈗");
         outputs(engine.lookup("ren", true, false, null, pinyinHanzi), "𒈗", "人");
         outputs(engine.lookup("ren", false, false, null, pinyin));
         equal("𒈗", engine.bestExact("ren", false, id -> 7, pinyinHanzi).output, "space acceptance honors cell toggles");
         check(engine.hasPrefix("house ", false, egyptian), "the second route can keep a phrase active");
-        check(!engine.hasPrefix("house ", false, egyptian | proto), "disabled routes cannot extend a phrase");
+        check(!engine.hasPrefix("house ", false, egyptian.or(proto)), "disabled routes cannot extend a phrase");
         check(engine.lookup("house plan", false, false, null, egyptian).get(0).protoSinaitic,
                 "enabled Proto-Sinaitic route uses the letter preview");
         check(!engine.lookup("house plan", false, false, null, proto).get(0).protoSinaitic,
@@ -300,8 +301,44 @@ public final class CoreTests {
         outputs(engine.lookup("sky", false, false, null, SuggestionLanguages.column(SuggestionLanguages.Output.CUNEIFORM)));
         outputs(engine.lookup("hi", false, false, null, SuggestionLanguages.row(SuggestionLanguages.Input.ENGLISH)), "Hello");
         CandidateEngine legacy = new CandidateEngine(DictionaryParser.parse("name 名前\nnameless 名前ない\n").entries);
-        long kanji = SuggestionLanguages.column(SuggestionLanguages.Output.KANJI);
+        var kanji = SuggestionLanguages.column(SuggestionLanguages.Output.KANJI);
         outputs(legacy.lookup("name", true, false, null, kanji), "名前");
+    }
+
+    static void hangulRoutes() {
+        groups++;
+        var used = SuggestionLanguages.Pairs.NONE;
+        int count = 0;
+        for (var input : SuggestionLanguages.Input.values()) {
+            for (var output : SuggestionLanguages.Output.values()) {
+                if (input == SuggestionLanguages.Input.BOOK_SUMERIAN && output != SuggestionLanguages.Output.CUNEIFORM) continue;
+                var bit = SuggestionLanguages.pair(input, output);
+                check(!used.intersects(bit), "independent bit for " + input + " to " + output);
+                check(SuggestionLanguages.column(output).contains(bit) && SuggestionLanguages.row(input).contains(bit),
+                        "cell included in row and column");
+                if (input.ordinal() < 8 && output.ordinal() < 7) {
+                    equal(1L << (7 * input.ordinal() + output.ordinal()), bit.legacy(), "legacy grid bit preserved");
+                }
+                used = used.or(bit);
+                count++;
+            }
+        }
+        equal(65, count, "8 by 8 grid and book readings");
+        ParseResult result = DictionaryParser.parse("# weboard dictionary v2\ng\tㄱ\t#@korean>hangul\n"
+                + "ga\t가\t#@korean>hangul\nwater\t물\n"
+                + "mul\t水\t#@korean>hanzi,korean>kanji\nb\t𓉐\t#@proto_sinaitic>proto_sinaitic\n");
+        equal(result.entries, DictionaryParser.parse(DictionaryParser.export(result.entries)).entries, "Hangul export");
+        CandidateEngine engine = new CandidateEngine(result.entries);
+        var korean = SuggestionLanguages.row(SuggestionLanguages.Input.KOREAN);
+        var hangul = SuggestionLanguages.column(SuggestionLanguages.Output.HANGUL);
+        outputs(engine.lookup("G", true, false, null), "ㄱ", "가");
+        outputs(engine.lookup("g", true, false, null, korean));
+        outputs(engine.lookup("water", false, false, null, korean), "물");
+        outputs(engine.lookup("water", false, false, null, hangul));
+        outputs(engine.lookup("mul", false, false, null, hangul), "水");
+        outputs(engine.lookup("mul", false, false, null, korean));
+        check(engine.bestExact("g", false, null, hangul) == null, "disabled Hangul cannot commit on Space");
+        check(engine.bestExact("b", false, null, hangul).protoSinaitic, "Proto preview survives Hangul toggle");
     }
 
     private static void immutableSnapshots() {

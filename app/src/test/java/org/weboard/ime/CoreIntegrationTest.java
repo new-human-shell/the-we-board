@@ -90,10 +90,10 @@ public class CoreIntegrationTest {
         assertOutputs(ren.subList(0, 2), "人", "𒈗");
         for (SuggestionLanguages.Input input : SuggestionLanguages.Input.values()) {
             for (SuggestionLanguages.Output output : SuggestionLanguages.Output.values()) {
-                long cell = SuggestionLanguages.pair(input, output);
-                if ((SuggestionLanguages.row(input) & cell) == 0) continue;
+                if (input == SuggestionLanguages.Input.BOOK_SUMERIAN && output != SuggestionLanguages.Output.CUNEIFORM) continue;
+                var cell = SuggestionLanguages.pair(input, output);
                 assertTrue(input + " to " + output, repository.snapshot().stream()
-                        .anyMatch(entry -> (entry.languagePairs & cell) != 0));
+                        .anyMatch(entry -> entry.languagePairs.intersects(cell)));
             }
         }
         assertTrue(new File(application.getFilesDir(), "dictionary.txt").isFile());
@@ -102,9 +102,31 @@ public class CoreIntegrationTest {
         assertEquals(saved, DictionaryRepository.get(application).text());
     }
 
+    @Test public void addsHangulOnceWithoutRestoringDeletedRowsOrOverwritingEdits() throws Exception {
+        File file = new File(application.getFilesDir(), "dictionary.txt");
+        String previous = "# weboard dictionary v2\nb\t𓉐\t#@proto_sinaitic>proto_sinaitic Beth\n"
+                + "han\t한\t# My own note\n# weboard built-in rows AQ==\n";
+        Files.writeString(file.toPath(), previous);
+        DictionaryRepository repository = DictionaryRepository.get(application);
+        assertNull(repository.loadError());
+        assertEquals("My own note", repository.snapshot().get(1).comment);
+        CandidateEngine engine = new CandidateEngine(repository.snapshot());
+        assertTrue(engine.lookup("b", false, false, null).get(0).protoSinaitic);
+        assertOutputs(engine.lookup("han", false, false, null), "한");
+        assertOutputs(engine.lookup("hangul", false, false, null), "한글");
+        assertTrue(engine.lookup("woman", false, false, null).isEmpty());
+        Entry removed = repository.snapshot().stream().filter(e -> e.trigger.equals("hangul")).findFirst().orElseThrow();
+        repository.remove(removed);
+        resetRepositorySingleton();
+        repository = DictionaryRepository.get(application);
+        assertTrue(repository.snapshot().stream().noneMatch(e -> e.trigger.equals("hangul")));
+        repository.removeBuiltInEntries();
+        assertEquals(List.of(new Entry("han", "한", "My own note")), repository.snapshot());
+    }
+
     @Test public void bundledReadingsHonorScriptAndBookDefaults() {
         CandidateEngine engine = new CandidateEngine(DictionaryRepository.get(application).snapshot());
-        long disabled = preferences.disabledLanguagePairs();
+        var disabled = preferences.disabledLanguagePairs();
         for (String[] mapping : new String[][]{
                 {"nan", "男"}, {"hi", "日"}, {"nichi", "日"},
                 {"munus", "𒊩"}, {"sar", "𒊬"}, {"girl", "𒊩"}, {"woman", "𒊩"}
@@ -112,7 +134,7 @@ public class CoreIntegrationTest {
             assertTrue(mapping[0] + " to " + mapping[1], engine.lookup(mapping[0], false, false, null, disabled)
                     .stream().anyMatch(candidate -> candidate.output.equals(mapping[1])));
         }
-        long withoutBook = disabled | SuggestionLanguages.row(SuggestionLanguages.Input.BOOK_SUMERIAN);
+        var withoutBook = disabled.or(SuggestionLanguages.row(SuggestionLanguages.Input.BOOK_SUMERIAN));
         assertTrue(engine.lookup("sar", false, false, null, withoutBook).stream()
                 .noneMatch(candidate -> candidate.output.equals("𒊬")));
         assertTrue(engine.lookup("woman", false, false, null, withoutBook).stream()

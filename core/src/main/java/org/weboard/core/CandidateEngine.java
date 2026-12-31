@@ -1,5 +1,7 @@
 package org.weboard.core;
 
+import org.weboard.core.SuggestionLanguages.Pairs;
+
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -20,7 +22,7 @@ import java.util.function.ToIntFunction;
  * can show its first few results without limiting the full expansion grid.
  */
 public final class CandidateEngine {
-    private static final long PROTO_SINAITIC = SuggestionLanguages.column(SuggestionLanguages.Output.PROTO_SINAITIC);
+    private static final Pairs PROTO_SINAITIC = SuggestionLanguages.column(SuggestionLanguages.Output.PROTO_SINAITIC);
     private final NavigableMap<String, List<IndexedEntry>> sensitive = new TreeMap<>();
     private final NavigableMap<String, List<IndexedEntry>> insensitive;
     private final IndexedEntry[] rows;
@@ -56,13 +58,13 @@ public final class CandidateEngine {
     }
 
     public boolean hasPrefix(String query, boolean caseSensitive) {
-        return hasPrefix(query, caseSensitive, 0);
+        return hasPrefix(query, caseSensitive, Pairs.NONE);
     }
 
-    public boolean hasPrefix(String query, boolean caseSensitive, long disabledPairs) {
+    public boolean hasPrefix(String query, boolean caseSensitive, Pairs disabledPairs) {
         String needle = normalize(query, caseSensitive);
         NavigableMap<String, List<IndexedEntry>> index = caseSensitive ? sensitive : insensitive;
-        if (disabledPairs == 0) {
+        if (disabledPairs.empty()) {
             String first = index.ceilingKey(needle);
             return first != null && first.startsWith(needle);
         }
@@ -77,10 +79,10 @@ public final class CandidateEngine {
 
     /** Returns the first exact match in lookup order, or null if there is none. */
     public Candidate bestExact(String query, boolean caseSensitive, ToIntFunction<String> usage) {
-        return bestExact(query, caseSensitive, usage, 0);
+        return bestExact(query, caseSensitive, usage, Pairs.NONE);
     }
 
-    public Candidate bestExact(String query, boolean caseSensitive, ToIntFunction<String> usage, long disabledPairs) {
+    public Candidate bestExact(String query, boolean caseSensitive, ToIntFunction<String> usage, Pairs disabledPairs) {
         if (query == null || query.isEmpty()) return null;
         NavigableMap<String, List<IndexedEntry>> index = caseSensitive ? sensitive : insensitive;
         List<IndexedEntry> matches = index.get(normalize(query, caseSensitive));
@@ -106,11 +108,11 @@ public final class CandidateEngine {
      */
     public List<Candidate> lookup(String query, boolean prefixMatching,
                                   boolean caseSensitive, Map<String, Integer> usage) {
-        return lookup(query, prefixMatching, caseSensitive, usage, 0);
+        return lookup(query, prefixMatching, caseSensitive, usage, Pairs.NONE);
     }
 
     public List<Candidate> lookup(String query, boolean prefixMatching,
-                                  boolean caseSensitive, Map<String, Integer> usage, long disabledPairs) {
+                                  boolean caseSensitive, Map<String, Integer> usage, Pairs disabledPairs) {
         if (query == null || query.isEmpty()) return Collections.emptyList();
         String needle = normalize(query, caseSensitive);
         NavigableMap<String, List<IndexedEntry>> index = caseSensitive ? sensitive : insensitive;
@@ -147,9 +149,9 @@ public final class CandidateEngine {
         final Positions positions;
         final List<RankedEntry> learned = new ArrayList<>();
         final Map<String, Integer> usage;
-        final long disabled;
+        final Pairs disabled;
 
-        Results(Map<String, Integer> usage, long disabled) {
+        Results(Map<String, Integer> usage, Pairs disabled) {
             this.usage = usage == null || usage.isEmpty() ? null : usage;
             this.disabled = disabled;
             Positions available = spare.getAndSet(null);
@@ -183,7 +185,7 @@ public final class CandidateEngine {
         void offer(IndexedEntry row, boolean exact) {
             if (positions.seen.get(row.outputId)) return;
             positions.seen.set(row.outputId);
-            if (exact || (row.entry.languagePairs & disabled & PROTO_SINAITIC) != 0) {
+            if (exact || row.entry.languagePairs.intersects(PROTO_SINAITIC) && disabled.intersects(PROTO_SINAITIC)) {
                 candidates.add(candidate(row.entry, exact, disabled));
             } else {
                 candidates.add(row.completion);
@@ -191,8 +193,9 @@ public final class CandidateEngine {
         }
     }
 
-    private static Candidate candidate(Entry entry, boolean exact, long disabledPairs) {
-        boolean protoSinaitic = (entry.languagePairs & ~disabledPairs & PROTO_SINAITIC) != 0;
+    private static Candidate candidate(Entry entry, boolean exact, Pairs disabledPairs) {
+        boolean protoSinaitic = entry.languagePairs.intersects(PROTO_SINAITIC)
+                && entry.languagePairs.minus(disabledPairs).intersects(PROTO_SINAITIC);
         return new Candidate(entry.trigger, entry.output, entry.comment, exact, protoSinaitic);
     }
 
@@ -229,7 +232,7 @@ public final class CandidateEngine {
             this.order = order;
             this.outputId = outputId;
             identity = entry.identity();
-            completion = candidate(entry, false, 0);
+            completion = candidate(entry, false, Pairs.NONE);
         }
     }
 
