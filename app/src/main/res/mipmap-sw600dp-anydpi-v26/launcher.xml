@@ -1,0 +1,7 @@
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/launcher_backdrop" />
+    <foreground>
+        <!-- Android displays the middle 72 of 108 units. Allow a little extra at the edges. -->
+        <inset android:drawable="@drawable/ic_launcher" android:inset="15%" />
+    </foreground>
+</adaptive-icon>
