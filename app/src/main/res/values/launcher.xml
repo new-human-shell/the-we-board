@@ -1,5 +1,5 @@
 <resources>
     <!-- Phones keep the original artwork and framing. -->
-    <item name="launcher" type="mipmap">@drawable/ic_launcher</item>
+    <item name="launcher" type="drawable">@drawable/ic_launcher</item>
     <color name="launcher_backdrop">#25322D</color>
 </resources>
